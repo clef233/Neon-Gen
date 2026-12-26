@@ -5,10 +5,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.spatial.distance import cdist
-from sklearn.metrics import roc_auc_score
 
-from neongen.evaluation import evaluate, row_matches
+from neongen.evaluation import evaluate, proximity, row_matches
 from neongen.schema import categoricals
 
 from ..calibration import triple_tv, unseen_common_pairs
@@ -16,39 +14,6 @@ from ..generalization import brier
 from .protocol import DEVELOPMENT, SOURCES, isolated, load, split
 
 KEY = ["study", "split_seed", "generation_seed", "order", "method"]
-
-
-def proximity(train, held, sample, cats):
-    """Nearest training share and distance-based train/holdout distinguishability.
-
-    All reference pools are the same size. Compare records in the opposite
-    direction for the AUC, using the distance to the closest synthetic point.
-    """
-    n = len(train)
-    reference = pd.concat([train, held.iloc[:n], sample], ignore_index=True)
-    dist = np.zeros((len(sample), 2 * n))
-    if cats:
-        codes = np.column_stack([pd.factorize(reference[c])[0] for c in cats])
-        dist += len(cats) * cdist(codes[2 * n :], codes[: 2 * n], metric="hamming")
-    for col in train.columns.difference(cats):
-        x = reference[col].to_numpy(dtype=float, na_value=np.nan)
-        a, b = x[2 * n :, None], x[None, : 2 * n]
-        span = train[col].max() - train[col].min()
-        difference = np.minimum(abs(a - b) / span, 1) if span > 0 else a != b
-        missing = np.isnan(a) | np.isnan(b)
-        dist += np.where(missing, np.isnan(a) != np.isnan(b), difference)
-    train_distance = dist[:, :n].min(axis=1)
-    holdout_distance = dist[:, n:].min(axis=1)
-    gap = train_distance - holdout_distance
-    share = np.mean((gap < -1e-10) + 0.5 * (abs(gap) <= 1e-10))
-    labels = np.arange(2 * n) < n
-    auc = roc_auc_score(labels, -np.round(dist.min(axis=0), 10))
-    return {
-        "nearest_train": share,
-        "distance_auc": auc,
-        "distance_to_train": np.mean(train_distance) / len(train.columns),
-        "distance_to_held": np.mean(holdout_distance) / len(train.columns),
-    }
 
 
 def rare_overlap(train, sample):

@@ -7,7 +7,7 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import sampling
-from .evaluation import cronbach_alpha, evaluate, row_matches
+from .evaluation import cronbach_alpha, evaluate, holdout_checks, row_matches
 from .schema import categoricals, data_warnings, validate
 from .weights import MODELS as WEIGHTS
 
@@ -260,6 +260,7 @@ def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False)
         )
     if held is not None:
         report["holdout_matches"] = int(row_matches(held, generated).sum())
+        report.update(holdout_checks(train, held, generated, cats, options.seed))
         if len(held) < 30:
             report["warnings"].append("留出样本不足 30 行，分布和关系误差可能波动较大。")
         if report["holdout_matches"]:

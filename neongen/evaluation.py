@@ -15,6 +15,71 @@ def row_matches(train, synthetic):
     return pd.MultiIndex.from_frame(synthetic).isin(pd.MultiIndex.from_frame(train))
 
 
+def proximity(train, held, sample, cats):
+    """Nearest training share and distance-based train/holdout distinguishability.
+
+    All reference pools are the same size. Compare records in the opposite
+    direction for the AUC, using the distance to the closest synthetic point.
+    """
+    from scipy.spatial.distance import cdist
+    from sklearn.metrics import roc_auc_score
+
+    n = len(train)
+    if not n or len(held) < n or not len(sample):
+        raise ValueError("近邻比较需要两个等大的非空参照集和至少一条待比较的记录")
+    reference = pd.concat([train, held.iloc[:n], sample], ignore_index=True)
+    dist = np.zeros((len(sample), 2 * n))
+    if cats:
+        codes = np.column_stack([pd.factorize(reference[c])[0] for c in cats])
+        dist += len(cats) * cdist(codes[2 * n :], codes[: 2 * n], metric="hamming")
+    for col in train.columns.difference(cats):
+        x = reference[col].to_numpy(dtype=float, na_value=np.nan)
+        a, b = x[2 * n :, None], x[None, : 2 * n]
+        observed = x[:n][np.isfinite(x[:n])]
+        span = np.ptp(observed) if len(observed) else 0.0
+        difference = np.minimum(abs(a - b) / span, 1) if span > 0 else a != b
+        missing = np.isnan(a) | np.isnan(b)
+        dist += np.where(missing, np.isnan(a) != np.isnan(b), difference)
+    train_distance = dist[:, :n].min(axis=1)
+    holdout_distance = dist[:, n:].min(axis=1)
+    gap = train_distance - holdout_distance
+    share = np.mean((gap < -1e-10) + 0.5 * (abs(gap) <= 1e-10))
+    labels = np.arange(2 * n) < n
+    auc = roc_auc_score(labels, -np.round(dist.min(axis=0), 10))
+    return {
+        "nearest_train": float(share),
+        "distance_auc": float(auc),
+        "distance_to_train": float(np.mean(train_distance) / len(train.columns)),
+        "distance_to_held": float(np.mean(holdout_distance) / len(train.columns)),
+    }
+
+
+def holdout_checks(train, held, synthetic, cats, seed):
+    """Compare full-row coincidences and two equally sized nearest-neighbor queries.
+
+    Called only after generation. Natural controls come from the unused part of
+    the holdout. Draw by position so duplicate indices cannot mix the groups.
+    """
+    matches = int(row_matches(train, held).sum())
+    checks = {"natural_matches": matches, "natural_match": matches / len(held)}
+    n = min(512, len(train), len(held) // 2)
+    m = min(512, len(synthetic), len(held) - n)
+    if min(n, m) < 2:
+        return checks
+    rng = np.random.default_rng([seed, 2])
+    source = train.iloc[rng.choice(len(train), n, replace=False)]
+    positions = rng.choice(len(held), n + m, replace=False)
+    reference, controls = held.iloc[positions[:n]], held.iloc[positions[n:]]
+    sample = synthetic.iloc[rng.choice(len(synthetic), m, replace=False)]
+    checks["proximity"] = {
+        "reference_rows": n,
+        "query_rows": m,
+        "synthetic": proximity(source, reference, sample, cats),
+        "control": proximity(source, reference, controls, cats),
+    }
+    return checks
+
+
 def _hist(codes, split):
     length = int(codes.max()) + 1
     a = np.bincount(codes[:split], minlength=length) / split

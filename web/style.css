@@ -122,6 +122,14 @@ td.exclude { text-decoration: line-through; }
 .table-foot .outline { padding: 0 6px; min-height: 30px; border-radius: 7px; }
 .hint { padding: 15px 24px; color: var(--sub); font-size: 13px; overflow-wrap: anywhere; }
 .hint p { margin-top: 9px; color: var(--ink); }
+.summary-download { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 16px; }
+.summary-download span { flex: 1 1 225px; }
+#overlap h3 { margin: 20px 0 5px; }
+.control-comparison { width: 100%; min-width: 0; table-layout: fixed; }
+.control-comparison :is(th, td) { position: static; padding: 8px; text-align: right; white-space: normal; }
+.control-comparison th:first-child { width: 40%; text-align: left; }
+.control-comparison tbody th { background: transparent; font-weight: 500; }
+.control-comparison td:first-of-type { font-weight: 600; color: var(--brand); }
 .settings { padding: 22px 24px 24px; }
 .settings-header { justify-content: space-between; padding-bottom: 17px; border-bottom: 1px solid var(--line); margin-bottom: 21px; }
 .settings-header h2 svg { width: 20px; height: 20px; color: var(--brand); }

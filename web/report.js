@@ -1,4 +1,4 @@
-import { $, el, table, download, switchView, options, number, percent, decimal } from "./ui.js";
+import { $, el, icon, table, download, switchView, options, number, percent, decimal } from "./ui.js";
 
 function metric(label, value, hint) {
   const item = el("div");
@@ -85,13 +85,60 @@ function relationships(r, reference) {
   }), r.pairs.length, "题对评估");
 }
 
-function exposure(r) {
+function compareHoldout(note, r) {
+  if (r.reference !== "holdout") {
+    note.append(el("p", "勾选「留出 20% 验证」后，可用未参与训练的真实记录估计自然重合率。"));
+    return;
+  }
+  const grid = el("table", null, "control-comparison");
+  grid.setAttribute("aria-label", "与真实留出记录的对照");
+  const heads = grid.createTHead().insertRow();
+  for (const label of ["重合与近邻", "合成数据", "真实留出"]) {
+    const col = el("th", label);
+    col.scope = "col";
+    heads.append(col);
+  }
+  const body = grid.createTBody();
+  function item(name, generated, real) {
+    const title = el("th", name);
+    title.scope = "row";
+    body.insertRow().append(title, el("td", generated), el("td", real));
+  }
+  item("训练行重合率", percent(r.train_match), percent(r.natural_match));
+  note.append(grid, el("p", "完整留出集中有 " + number(r.natural_matches) + " / " + number(r.reference_rows) +
+    " 行能在训练集中找到。选项少、答案集中时，真实记录之间也可能自然重合。"));
+  const p = r.proximity;
+  if (!p) {
+    note.append(el("p", "近邻比较至少需要 4 行留出数据和 2 行合成数据。"));
+    return;
+  }
+  item("较近于训练集", percent(p.synthetic.nearest_train), percent(p.control.nearest_train));
+  item("距离 AUC", decimal(p.synthetic.distance_auc), decimal(p.control.distance_auc));
+  note.append(el("p", "近邻参照来自训练和留出集各 " + number(p.reference_rows) + " 行。另从合成数据和余下的真实留出数据各取 " +
+    number(p.query_rows) + " 行作比较。距离相同各计一半。"));
+  note.append(el("p", "距离 AUC 衡量仅靠最近距离能多好地区分训练行与留出行。0.5 表示没有方向性区分，越高表明训练行越靠近待比较的数据。对照差异不能直接判定泄露。"));
+  if (Math.min(p.reference_rows, p.query_rows) < 30) {
+    note.append(el("p", "近邻比较有一组不足 30 行，结果容易波动。"));
+  }
+}
+
+function exposure(r, summary) {
   const fields = r.singleton_values.slice().sort((a, b) => b.reused - a.reused || b.singletons - a.singletons);
   const values = fields.map(c => [c.name, number(c.singletons), number(c.reused),
     c.singletons ? percent(c.reused / c.singletons) : "—"]);
   const host = $("overlap");
   table(host, ["字段", "仅出现一次的取值", "再次出现", "占比"], values, fields.length, "训练单例值重合");
   const note = el("div", null, "hint");
+  const box = el("div", null, "summary-download");
+  const button = el("button", null, "outline");
+  button.id = "summary-json";
+  button.append(icon("download"), "下载指标摘要");
+  button.onclick = () => download(new Blob([JSON.stringify(summary, null, 2)],
+    {type: "application/json"}), "neongen-summary.json");
+  box.append(button, el("span", "摘要省略题目、选项和原始提醒。汇总数值仍可能敏感，完整报告可含原始选项。"));
+  note.append(box);
+  compareHoldout(note, r);
+  note.append(el("h3", "单例记录与取值"));
   note.append("训练集有 " + number(r.unique_train_rows) + " 条只出现一次的记录，其中 " +
     number(r.unique_matched_rows) + " 条在合成表中再次出现。");
   note.append(el("p", "下表逐列检查只出现一次的非空取值。合成时同一值出现多次只计一次。表内按列统计，不列出原值。"));
@@ -134,7 +181,7 @@ export function renderReport(data, methodLabel) {
   $("column").onchange = () => distribution(r.columns[$("column").selectedIndex], reference);
   distribution(r.columns[0], reference);
   relationships(r, reference);
-  exposure(r);
+  exposure(r, data.summary);
   table($("results"), r.columns.map(c => c.name), data.preview, r.synthetic_rows, "合成数据预览",
     r.columns.map(c => c.type));
   $("results").prepend(el("p", "合成表内重复 " + number(r.duplicate_rows) + " 行（不计首次出现）。", "hint"));

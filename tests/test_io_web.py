@@ -215,6 +215,12 @@ def test_api_exclusion_correct_types_and_nulls(client):
     assert all(row[0] in {"None", "NA", "甲", None} for row in data["preview"])
     assert len(data["report"]["pairs"]) == 3
     assert set(data["files"]) == {"csv", "xlsx"}
+    brief = data["summary"]
+    assert brief["joint_fields"] == 2 and brief["balanced"]
+    assert brief["train_match"] == data["report"]["train_match"]
+    assert not any(
+        value in json.dumps(brief, ensure_ascii=False) for value in ("甲", "类型", "题一")
+    )
 
 
 @pytest.mark.parametrize(

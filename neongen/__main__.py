@@ -1,4 +1,4 @@
-"""Run with python -m neongen INPUT --output OUTPUT."""
+"""Run with python -m neongen INPUT --output OUTPUT or --summary METRICS.json."""
 
 import argparse
 import json
@@ -8,13 +8,14 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .engine import METHODS, Options, estimate_hosted, generate_report
+from .summary import aggregate_report
 from .tables import MAX_FILE, export_table, read_table
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Neon-Gen · 合成问卷数据，仅限模拟与测试")
     parser.add_argument("input", type=Path, help="CSV 或 XLSX 表格")
-    action = parser.add_mutually_exclusive_group(required=True)
+    action = parser.add_mutually_exclusive_group()
     action.add_argument("-o", "--output", type=Path, help="合成数据 .csv 或 .xlsx")
     action.add_argument(
         "--estimate-only",
@@ -22,6 +23,9 @@ def main(argv=None):
         help="仅向 Prior Labs 发送维度和配置查价，不上传数据行",
     )
     parser.add_argument("--report", type=Path, help="可选的 .json 评测报告（包含题目和选项）")
+    parser.add_argument(
+        "--summary", type=Path, help="仅含汇总指标的 .json，可省略 -o 以免写出合成行"
+    )
     parser.add_argument("--method", choices=METHODS, default="cart")
     parser.add_argument("--rows", type=int, default=100)
     parser.add_argument("--seed", type=int, default=42)
@@ -65,14 +69,23 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.local_weights is not None and args.allow_remote:
         parser.error("--local-weights 不可与 --allow-remote 同用")
-    if args.estimate_only and (args.method != "tabpfn-v4" or not args.allow_remote or args.report):
+    if args.estimate_only and (
+        args.method != "tabpfn-v4" or not args.allow_remote or args.report or args.summary
+    ):
         parser.error("--estimate-only 需要 --method tabpfn-v4 --allow-remote，不能输出报告")
+    if not args.estimate_only and not (args.output or args.summary):
+        parser.error("请指定 --output、--summary 或 --estimate-only")
+    if args.report and not args.output:
+        parser.error("完整报告含原始选项，请与 --output 同用。仅需汇总时请使用 --summary")
+    reports = [path for path in (args.report, args.summary) if path is not None]
+    if len({path.resolve() for path in reports}) != len(reports):
+        parser.error("报告和摘要请使用不同的路径")
     extension = args.output.suffix.lower() if args.output else None
-    if (args.output and extension not in {".csv", ".xlsx"}) or (
-        args.report and args.report.suffix.lower() != ".json"
+    if (args.output and extension not in {".csv", ".xlsx"}) or any(
+        path.suffix.lower() != ".json" for path in reports
     ):
         parser.error("输出请使用 .csv 或 .xlsx，报告请使用 .json")
-    for path in [args.output, args.report]:
+    for path in [args.output, *reports]:
         if path and (path.exists() or not path.parent.is_dir()):
             parser.error(f"输出路径已存在或目录不可用：{path}")
     try:
@@ -113,18 +126,33 @@ def main(argv=None):
             quote.check()
             return
         synthetic, report = generate_report(frame, settings, allow_remote=args.allow_remote)
-        report_json = json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2)
-        payload = export_table(synthetic, extension)
-        with args.output.open("xb") as stream:
-            stream.write(payload)
-        if args.report:
-            with args.report.open("x", encoding="utf-8") as stream:
-                stream.write(report_json + "\n")
+        documents = {
+            path: json.dumps(
+                report if path == args.report else aggregate_report(report),
+                ensure_ascii=False,
+                allow_nan=False,
+                indent=2,
+            )
+            for path in reports
+        }
+        if args.output:
+            payload = export_table(synthetic, extension)
+            with args.output.open("xb") as stream:
+                stream.write(payload)
+        for path, document in documents.items():
+            with path.open("x", encoding="utf-8") as stream:
+                stream.write(document + "\n")
     except ValidationError as exc:
         parser.error(exc.errors(include_input=False, include_url=False)[0]["msg"])
     except (OSError, ValueError, RuntimeError) as exc:
         parser.error(str(exc))
 
+    if not args.output:
+        print(
+            f"{args.method} · 仅写出指标摘要 · 训练行重合率 {report['train_match']:.1%}"
+            f" · {len(report['warnings'])} 条提醒（省略原文） · 摘要仍可能敏感"
+        )
+        return
     for warning in report["warnings"]:
         print(warning, file=sys.stderr)
     if settings.holdout:

@@ -106,6 +106,19 @@ def check_app(browser, url, width, folder):
     expect(page.locator("#reference-label")).to_have_text("留出数据")
     page.click('[data-tab="relations"]')
     expect(page.locator("#relations")).to_contain_text("Cronbach α")
+    page.click('[data-tab="overlap"]')
+    expect(page.locator("#overlap")).to_contain_text("自然重合")
+    expect(page.locator("#overlap")).to_contain_text("距离 AUC")
+    expect(page.locator("#overlap .control-comparison tbody tr")).to_have_count(3)
+    check_layout(page, f"holdout-{width}", folder)
+    with page.expect_download() as event:
+        page.click("#summary-json")
+    assert event.value.suggested_filename == "neongen-summary.json"
+    payload = event.value.path().read_text("utf-8")
+    brief = json.loads(payload)
+    assert brief["reference_rows"] == 8 and brief["proximity"]["query_rows"] == 4
+    assert brief["method"] == "copula" and brief["field_count"] == 2
+    assert not any(item in payload for item in ["编号", "题1", "分组", "题2", "甲", "test.csv"])
     page.click("#back")
     page.click("#reset-settings")
     expect(page.locator("#method")).to_have_value("cart")
@@ -181,6 +194,8 @@ def check_app(browser, url, width, folder):
     expect(page.locator("#warnings")).to_contain_text("保留训练中每列的所有原始取值")
     page.click('[data-tab="overlap"]')
     expect(page.locator("#overlap tbody tr")).to_have_count(7)
+    expect(page.locator("#overlap .control-comparison")).to_have_count(0)
+    expect(page.locator("#overlap")).to_contain_text("留出 20% 验证")
     expect(page.locator("#overlap")).to_contain_text("不列出原值")
     check_layout(page, f"overlap-{width}", folder)
     with page.expect_download() as event:

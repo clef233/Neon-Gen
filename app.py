@@ -18,6 +18,7 @@ from starlette.datastructures import UploadFile
 from benchmarks.scorecard import render as render_scorecard
 from neongen.engine import Options, generate_report
 from neongen.schema import categoricals, data_warnings, is_numeric, possible_identifier
+from neongen.summary import aggregate_report
 from neongen.tables import MAX_FILE, export_table, read_table
 
 ROOT = Path(__file__).resolve().parent
@@ -146,7 +147,14 @@ def process(filename, content, settings):
             ext: b64encode(export_table(generated, "." + ext)).decode("ascii")
             for ext in ("csv", "xlsx")
         }
-        return JSONResponse({"preview": preview(generated), "report": report, "files": files})
+        return JSONResponse(
+            {
+                "preview": preview(generated),
+                "report": report,
+                "summary": aggregate_report(report),
+                "files": files,
+            }
+        )
     except ValidationError as exc:
         first = exc.errors(include_input=False, include_url=False)[0]
         message = first["msg"].removeprefix("Value error, ")
