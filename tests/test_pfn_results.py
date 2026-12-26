@@ -1,0 +1,75 @@
+"""Tests use copies of frozen tree metrics as fixtures, never as reported model results."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from benchmarks.research import pfn_results as report
+
+
+@pytest.fixture(scope="module")
+def control():
+    return report.references()
+
+
+def examples(control):
+    return tuple(
+        pd.concat([table.assign(method=m) for m in report.CONDITIONS], ignore_index=True)
+        for table in control
+    )
+
+
+def test_paired_results_include_all_reference_splits_and_targets(control):
+    runs, tasks = examples(control)
+    assert (len(runs), len(tasks)) == (960, 7872)
+    report.validate(runs, tasks, *control)
+    for order in ("original", "permuted"):
+        table, pairs = report.compare(runs, control[0], order)
+        assert table.shape[0] == 5 * 12 and len(pairs) == 4
+        assert (pairs == 0).all().all()
+
+
+@pytest.mark.parametrize(
+    "table,column,value",
+    [
+        (0, "study", "unknown"),
+        (0, "generation_seed", 123),
+        (0, "natural_unseen", np.nan),
+        (0, "seconds", np.inf),
+        (0, "holdout_tv", -0.1),
+        (0, "brier", 0.1),
+        (0, "rare_overlap", 0.3),
+        (1, "target", "made_up_task"),
+        (1, "brier", np.nan),
+    ],
+)
+def test_archive_does_not_accept_substitutions(control, table, column, value):
+    data = examples(control)
+    data[table].loc[0, column] = value
+    with pytest.raises(ValueError):
+        report.validate(*data, *control)
+
+
+def test_partial_outcomes_are_stored_but_not_included_in_a_complete_mean(control):
+    runs, tasks = examples(control)
+    tasks.loc[0, "brier"] = np.nan
+    runs.loc[0, "status"] = "incomplete_brier"
+    runs.loc[0, "brier"] = np.nan
+    report.validate(runs, tasks, *control)
+    with pytest.raises(ValueError, match="incomplete"):
+        report.compare(runs, control[0])
+
+
+def test_missing_or_double_counted_partition_fails(control):
+    runs, tasks = examples(control)
+    with pytest.raises(ValueError, match="duplicate"):
+        report.validate(pd.concat([runs, runs.iloc[:1]]), tasks, *control)
+    with pytest.raises(ValueError, match="Missing"):
+        report.validate(runs, tasks.iloc[1:], *control)
+
+
+def test_pending_partition_fails_even_if_other_directories_are_complete(control, tmp_path):
+    first = next(iter(report.SOURCES))
+    (tmp_path / report.BASE / first / "pending-01").mkdir(parents=True)
+    with pytest.raises(ValueError, match="unfinished"):
+        report.assemble(tmp_path, *control)
