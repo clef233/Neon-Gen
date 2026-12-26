@@ -1,9 +1,10 @@
-"""Exercise the local-only model boundary without network or real model weights."""
+"""Exercise the local model boundary. Only an opt-in test reads actual checkpoints."""
 
 import io
 import os
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -70,3 +71,42 @@ def test_local_worker_environment_rejects_credentials(monkeypatch, tmp_path):
     assert len(results) == 2
     for _, sample, _ in results:
         pd.testing.assert_frame_equal(sample, frame)
+
+
+@pytest.mark.optional
+@pytest.mark.parametrize("model", pfn_worker.MODELS)
+def test_real_checkpoint_ignores_changed_holdout(model):
+    """Recompute both column orders on artificial data, changing only the held-out values."""
+    from benchmarks.research.run import trial
+
+    root = os.environ.get("NEONGEN_TEST_WEIGHTS")
+    if not root:
+        pytest.skip("Requires opt-in access to verified non-commercial TabPFN 3.5 weights")
+    cache = Path(root)
+    pfn_worker.verified(cache, model)
+    n = 32
+    data = pd.DataFrame(np.random.default_rng(708).integers(1, 4, (3 * n, 3)), columns=list("abc"))
+    changed = data.copy()
+    changed.iloc[np.random.default_rng(7101).permutation(len(data))[n:]] = 77
+    methods = pfn.names(model)
+
+    def capture(frame):
+        tables = {}
+
+        def record(train, seed, shuffle):
+            assert not train.eq(77).any().any()
+            for name, sample, t in protocol.isolated(
+                train, seed, shuffle, methods=methods, local_cache=cache
+            ):
+                tables[name, shuffle] = sample.copy()
+                yield name, sample, t
+
+        runs = trial("artificial", frame, None, 1, n=n, held_size=2 * n, generate=record)
+        return [row["holdout_tv"] for row, tasks in runs], tables
+
+    before, original = capture(data)
+    after, repeated = capture(changed)
+    assert len(before) == len(original) == 4 and original.keys() == repeated.keys()
+    assert max(before) < min(after) and min(after) == pytest.approx(1)
+    for key in original:
+        pd.testing.assert_frame_equal(original[key], repeated[key], check_exact=True)
