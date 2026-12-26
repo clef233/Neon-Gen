@@ -108,11 +108,13 @@ def limited_domain(directory=RECORDS):
 
 def supplements(directory=RECORDS):
     """Require the entire published design, including unavailable measurements."""
-    from . import coefficient_results, transfer_results
+    from . import coefficient_results, transfer_results, wide_results
 
     transfer, tasks = transfer_results.archive(directory)
     coefficients, slopes = coefficient_results.archive(directory)
+    wide = wide_results.check(pd.read_csv(directory / "wide.csv"))
     return {
+        "wide": (len(wide), int(wide.pairs.iloc[0])),
         "transfer": (len(transfer), len(tasks)),
         "transfer_missing_tasks": int(tasks.status.ne("ok").sum()),
         "coefficients": (len(coefficients), len(slopes)),

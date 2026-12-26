@@ -152,10 +152,10 @@ const scenarios = {
   wide: {
     label: "NIST · SBO", title: "企业主调查 · 跨州留出", choices: {sbo: "完整 130 列"},
     metric: ["holdout_tv", "train_tv", "kmarginal_sector", "kmarginal_state", "unique_matches", "rare_overlap", "seconds"],
-    design: "SDNist 2.5 · 161,079 行训练和合成，147,082 行来自其他州的留出记录。对全部 8,385 个题对评分。",
+    design: "SDNist 2.5 · 训练和合成各 161,079 行。另有 147,082 行来自其他州的留出记录。TV 覆盖全部 8,385 个题对。",
     reading: "主指标是跨州留出题对 TV。K-Marginal 比较的是训练表与合成表，按行业分组为主，分州结果检验分组选择的影响。",
     linked: "没有人工联动或按字段修复。筛选版按训练互信息为每列选取至多 12 个前序变量。",
-    limits: "跨州比较包括地区分布变化。不同隐私预算和列数的上游样例不能合并排名。这里没有差分隐私保证。",
+    limits: "跨州比较包括地区分布变化。不同隐私预算和列数的上游样例不能合并排名。唯一整行匹配为零时仍可能保留全部单例值。没有差分隐私保证。",
     origin: research + "WIDE.md"
   },
   transfer: {

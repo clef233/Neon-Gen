@@ -15,6 +15,8 @@ python -m benchmarks.research.verify
 
 补充归档还应有[迁移实验](TRANSFER_RESULTS.md) 1,120 条运行和 10,360 个逐题分数、[回归复查](COEFFICIENT_RESULTS.md) 1,080 条运行和 72,000 个斜率误差。二者缺分条件均为零。`python -m benchmarks.research.transfer_results` 和 `python -m benchmarks.research.coefficient_results` 可重算各自主比较。导出报告时可用 `--focus transfer` 或 `--focus coefficients` 直接打开对应页面。
 
+[企业主调查](WIDE.md)包含 15 个完整条件，每个条件检查 8,385 个列对。`python -m benchmarks.research.wide_results` 从同一份归档输出均值和分种子的配对差值。
+
 ## 同一组公开调查
 
 开发期的原始表与验证表分目录保存。使用临时目录，避免上传输入与输出。下面的 Git 命令只导出当时的生成和评分源文件，不复制旧成绩。`LAB` 是[验证开始前的提交](https://github.com/clef233/Neon-Gen/tree/0f796b19f155ff627821e899a8020d63bd721cc3)。

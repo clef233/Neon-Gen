@@ -70,6 +70,20 @@ def test_archived_transfer_and_slope_panels_rebuild_the_predefined_comparisons()
         )
 
 
+def test_sbo_keeps_all_public_scores_in_the_right_units():
+    from benchmarks.research import wide_results
+
+    raw = wide_results.check(pd.read_csv(verify.RECORDS / "wide.csv"))
+    assert len(raw) == 15 and raw.pairs.eq(8385).all()
+    keys = ["method", "seed"]
+    display = pd.DataFrame(dashboard.wide()).set_index(keys).sort_index()
+    scores = raw.rename(columns={"kmarginal": "kmarginal_sector"}).set_index(keys).sort_index()
+    assert display.index.equals(scores.index)
+    assert display.dataset.eq("sbo").all() and display.n.eq(161079).all()
+    fields = display.columns.difference(["dataset", "n"])
+    pd.testing.assert_frame_equal(display[fields], scores[fields], rtol=0, atol=2e-11)
+
+
 def test_every_known_benchmark_and_age_group_stage():
     seeds = [17, 29, 43]
     for file, names in [("acs", ["national", "ma", "tx"]), ("adult", ["adult"])]:

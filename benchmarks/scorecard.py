@@ -185,8 +185,7 @@ def render(*, offline=False, directory=SCORES, focus=None, include_pfn=False):
         results["validation"] = dashboard.validation()
         results["transfer"] = dashboard.transfer()
         results["coefficients"] = dashboard.coefficients()
-        if (dashboard.RECORDS / "wide.csv").is_file():
-            results["wide"] = dashboard.wide()
+        results["wide"] = dashboard.wide()
         if include_pfn:
             results["pfn"] = dashboard.local_pfn()
         results["privacy"] = dashboard.private_counts()
