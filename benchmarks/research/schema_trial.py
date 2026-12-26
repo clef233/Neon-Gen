@@ -67,35 +67,41 @@ class Source:
         cats = categoricals(train)
         rows = [self.rows[i] for i in positions]
         held = parse(rows, self.columns, types=dict.fromkeys(cats, object))
-        unknown = pd.DataFrame(False, index=held.index, columns=held.columns)
-        for c in categoricals(held):
-            if c in cats:
-                continue
-            # Only a short scale supports a distinct held-only scoring label.
-            values = pd.to_numeric(held[c], errors="coerce")
-            bad = held[c].notna() & values.isna()
-            if not bad.any():
-                held[c] = values
-                continue
-            if not 1 <= train[c].nunique() <= 10:
-                raise ValueError("Unexpected nonnumeric text outside a short scale")
-            unknown[c] = bad
-            levels, labels = pd.factorize(held.loc[bad, c], sort=False)
-            span = float(train[c].max()) - float(train[c].min())
-            high = max(float(train[c].max()), float(values.max()))
-            # TV compares exact levels. The frozen distance clips scaled
-            # differences at 1. These codes are NEVER sent to a predictor.
-            codes = high + (1 + np.arange(len(labels))) * max(span, 1)
-            if (
-                not np.isfinite(codes).all()
-                or not (np.diff(codes) > 0).all()
-                or codes[0] <= high
-                or codes[0] - train[c].max() < span
-            ):
-                raise ValueError("Cannot represent distinct unseen scoring levels")
-            values.loc[bad] = codes[levels]
+        return resolve_unseen(train, held)
+
+
+def resolve_unseen(train, held):
+    """Separate scoring codes from the mask of unparseable numeric features."""
+    cats = categoricals(train)
+    unknown = pd.DataFrame(False, index=held.index, columns=held.columns)
+    for c in categoricals(held):
+        if c in cats:
+            continue
+        # Only a short scale supports a distinct held-only scoring label.
+        values = pd.to_numeric(held[c], errors="coerce")
+        bad = held[c].notna() & values.isna()
+        if not bad.any():
             held[c] = values
-        return held, unknown
+            continue
+        if not 1 <= train[c].nunique() <= 10:
+            raise ValueError("Unexpected nonnumeric text outside a short scale")
+        unknown[c] = bad
+        levels, labels = pd.factorize(held.loc[bad, c], sort=False)
+        span = float(train[c].max()) - float(train[c].min())
+        high = max(float(train[c].max()), float(values.max()))
+        # TV compares exact levels. The frozen distance clips scaled
+        # differences at 1. These codes are NEVER sent to a predictor.
+        codes = high + (1 + np.arange(len(labels))) * max(span, 1)
+        if (
+            not np.isfinite(codes).all()
+            or not (np.diff(codes) > 0).all()
+            or codes[0] <= high
+            or codes[0] - train[c].max() < span
+        ):
+            raise ValueError("Cannot represent distinct unseen scoring levels")
+        values.loc[bad] = codes[levels]
+        held[c] = values
+    return held, unknown
 
 
 def test_for_target(held, unknown, target):

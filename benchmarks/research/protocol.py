@@ -156,7 +156,9 @@ def _payload(train, seed, methods):
     return request.getvalue()
 
 
-def isolated(train, seed, shuffle=None, methods=METHODS, *, local_cache=None, extended=False):
+def isolated(
+    train, seed, shuffle=None, methods=METHODS, *, local_cache=None, extended=False, response=False
+):
     """One fresh interpreter per split and order. Public inputs and labels stay outside."""
     ordered = train
     if shuffle is not None:
@@ -174,6 +176,10 @@ def isolated(train, seed, shuffle=None, methods=METHODS, *, local_cache=None, ex
     ):
         env[key] = "1"
     entry = "benchmarks.research.worker"
+    if response:
+        if extended or local_cache is not None:
+            raise ValueError("Choose only one experiment per worker")
+        entry = "benchmarks.research.response_model"
     if extended:
         if local_cache is not None:
             raise ValueError("The additional tree experiment does not use pretrained models")
