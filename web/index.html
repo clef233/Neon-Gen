@@ -159,6 +159,7 @@
         <div class="switch">
           <button aria-pressed="true" id="chart-tab" data-tab="chart">分布对比</button>
           <button aria-pressed="false" data-tab="relations">题间关系</button>
+          <button aria-pressed="false" data-tab="overlap">重合检查</button>
           <button aria-pressed="false" data-tab="results">合成数据</button>
         </div>
         <div id="chart">
@@ -172,6 +173,7 @@
           </div>
         </div>
         <div id="relations" hidden></div>
+        <div id="overlap" hidden></div>
         <div id="results" hidden></div>
       </div>
       <p class="note" id="reference-note"></p>
@@ -199,7 +201,7 @@
     <h3>如何读报告</h3>
     <p>总变差距离（TV）越接近 0，表示两组分布越接近。单题与题对分开评估。分类题及训练中有效取值不超过 10 种的数值题按原选项计，其他数值按训练集五分位点分箱，缺失另计。KS 衡量非缺失数值的累积分布差异。</p>
     <p>勾选「留出 20% 验证」时，随机抽取约五分之一的回答作参照，剩余回答用于合成和确定分箱。按行划分，不能隔开同一个人的多次作答。小样本只适合演示。</p>
-    <p>重合率表示能在训练记录中找到的合成行占比。即使为零也不能保证匿名。小样本和选项较少时尤其要留意重合。报告中的选项文本也可能敏感。</p>
+    <p>「重合检查」分别统计整行和单个字段的重合。按列统计训练中只出现一次的非空取值，再看它们是否也在合成表出现。即使均为零也不能保证匿名。报告中的选项文本也可能敏感。</p>
     <p>轻量方法可以过滤与训练记录完全重合的行。比较时只使用参与合成的列，空值视作相同。最多尝试四批，组合不足会提示失败。过滤会改变答案比例，无法阻止通过部分字段识别个人。</p>
     <p>报告保留最近一次成功合成的结果。更换文件或刷新页面将清除结果，请及时下载。</p>
   </dialog>

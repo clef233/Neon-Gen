@@ -25,7 +25,7 @@ WEB = ROOT / "web"
 EXAMPLE = ROOT / "问卷调查数据示例.csv"
 MAX_OUTPUT_ROWS = 10_000
 MAX_OUTPUT_CELLS = 250_000
-METHODS = ["cart", "chow-liu", "copula", "independent"]
+METHODS = ["cart", "tree-adaptive", "chow-liu", "copula", "independent"]
 if find_spec("ctgan"):
     METHODS.append("ctgan")
 

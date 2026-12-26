@@ -12,6 +12,7 @@ from .schema import categoricals, data_warnings, validate
 
 Method = Literal[
     "cart",
+    "tree-adaptive",
     "chow-liu",
     "copula",
     "independent",
@@ -48,8 +49,16 @@ class Options(BaseModel):
 
     @model_validator(mode="after")
     def validate_model(self):
-        if self.avoid_matches and self.method not in {"cart", "independent", "chow-liu", "copula"}:
+        if self.avoid_matches and self.method not in {
+            "cart",
+            "independent",
+            "chow-liu",
+            "copula",
+            "tree-adaptive",
+        }:
             raise ValueError("整行重合过滤仅适用于本地轻量方法")
+        if self.method == "tree-adaptive" and self.min_leaf is not None:
+            raise ValueError("自适应依赖树没有 CART 叶节点参数")
         if self.balanced and self.method != "cart":
             raise ValueError("均衡抽样仅适用于 CART")
         if self.calibrate and (self.method != "cart" or self.joint):
@@ -83,7 +92,9 @@ def select_columns(data, options):
         raise ValueError("反向题必须属于所选量表且不能重复")
     if len(train) < 2:
         raise ValueError("合成至少需要两行数据")
-    if options.calibrate and (options.n_samples < 2 or train.nunique(dropna=False).gt(1).sum() < 2):
+    if (options.calibrate or options.method == "tree-adaptive") and (
+        options.n_samples < 2 or train.nunique(dropna=False).gt(1).sum() < 2
+    ):
         raise ValueError("题对校准至少需要生成两行数据并保留两列有变化的回答")
     if options.joint:
         group = set(options.joint)
@@ -109,6 +120,10 @@ def _sample(train, cats, opts, allow_remote):
 
             return calibrate_pairs(train, sample, cats, seed, guard_pairs=opts.guard_pairs)
         return sample
+    if opts.method == "tree-adaptive":
+        from .adaptive import adaptive_tree
+
+        return adaptive_tree(train, cats, size, seed)
     if opts.method == "chow-liu":
         return sampling.chow_liu(train, cats, size, seed)
     if opts.method == "copula":
@@ -196,6 +211,24 @@ def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False)
     report["settings"] = options.model_dump(exclude={"exclude"})
     report["settings"]["categorical"] = cats
     report["warnings"] = data_warnings(train, cats)
+    singletons = []
+    for c in train:
+        values = train[c].dropna()
+        once = values[~values.duplicated(keep=False)]
+        singletons.append(
+            {"name": c, "singletons": len(once), "reused": int(once.isin(generated[c]).sum())}
+        )
+    report["singleton_values"] = singletons
+    exposed = [r for r in singletons if r["reused"]]
+    if exposed:
+        report["warnings"].append(
+            f"合成表中有 {len(exposed)} 列保留了训练中只出现一次的值。请在「重合检查」中核对后再使用。"
+        )
+    if options.method == "tree-adaptive":
+        report["warnings"].append(
+            "实验性自适应依赖树会校准所有题对并检查常见取值组合。"
+            "等量生成且不过滤时会保留训练中每列的所有原始取值，不能保证匿名。"
+        )
     if held is not None:
         report["holdout_matches"] = int(row_matches(held, generated).sum())
         if len(held) < 30:

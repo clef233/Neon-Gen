@@ -273,6 +273,8 @@ dd { margin-top: 2px; }
   #dimensions { font-size: 11px; }
   .switch { gap: 18px; padding: 0 15px; height: 46px; }
   .switch button { font-size: 13px; gap: 5px; }
+  .analysis .switch { justify-content: space-between; gap: 4px; }
+  .analysis .switch button { white-space: nowrap; }
   .switch svg, #types { display: none; }
   .scroll { max-height: 258px; }
   th, td { height: 38px; font-size: 12px; padding: 8px 10px; }

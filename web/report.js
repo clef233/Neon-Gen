@@ -57,9 +57,9 @@ function relationships(r, reference) {
     note.append(el("p", "人工联动字段　" + r.settings.joint.join("、")));
     note.append(el("p", "标为“同条抽取”的题对来自同一条训练记录。请同时检查关闭联动的结果，不能据此判断模型是否自行学到该关系。"));
   }
-  if (r.settings.calibrate) {
+  if (r.settings.calibrate || r.settings.method === "tree-adaptive") {
     note.append(el("p", "所有题对都参与了校准。训练表上的误差可能因此变小，效果请用独立的留出数据判断。"));
-    if (r.settings.guard_pairs) {
+    if (r.settings.guard_pairs || r.settings.method === "tree-adaptive") {
       note.append(el("p", "交换时检查了常见取值组合。少见组合仍可能出现，请另行核查问卷规则。"));
     }
   }
@@ -83,6 +83,20 @@ function relationships(r, reference) {
     if (linked.size) values.push(linked.has(p.left) && linked.has(p.right) ? "同条抽取" : "—");
     return values;
   }), r.pairs.length, "题对评估");
+}
+
+function exposure(r) {
+  const fields = r.singleton_values.slice().sort((a, b) => b.reused - a.reused || b.singletons - a.singletons);
+  const values = fields.map(c => [c.name, number(c.singletons), number(c.reused),
+    c.singletons ? percent(c.reused / c.singletons) : "—"]);
+  const host = $("overlap");
+  table(host, ["字段", "仅出现一次的取值", "再次出现", "占比"], values, fields.length, "训练单例值重合");
+  const note = el("div", null, "hint");
+  note.append("训练集有 " + number(r.unique_train_rows) + " 条只出现一次的记录，其中 " +
+    number(r.unique_matched_rows) + " 条在合成表中再次出现。");
+  note.append(el("p", "下表逐列检查只出现一次的非空取值。合成时同一值出现多次只计一次。表内按列统计，不列出原值。"));
+  note.append(el("p", "整行不同也可能保留罕见信息。请先移除精确时间、标识符等敏感字段，检查小群体和罕见组合。"));
+  host.prepend(note);
 }
 
 document.querySelectorAll(".analysis .switch button").forEach(button => {
@@ -120,6 +134,7 @@ export function renderReport(data, methodLabel) {
   $("column").onchange = () => distribution(r.columns[$("column").selectedIndex], reference);
   distribution(r.columns[0], reference);
   relationships(r, reference);
+  exposure(r);
   table($("results"), r.columns.map(c => c.name), data.preview, r.synthetic_rows, "合成数据预览",
     r.columns.map(c => c.type));
   $("results").prepend(el("p", "合成表内重复 " + number(r.duplicate_rows) + " 行（不计首次出现）。", "hint"));
@@ -143,7 +158,7 @@ export function renderReport(data, methodLabel) {
 export function clearReport() {
   for (const id of ["json", "csv", "xlsx"]) $(id).onclick = null;
   $("column").onchange = null;
-  for (const id of ["metrics", "results", "relations", "column", "stats", "bars", "run-summary", "reference-note"]) {
+  for (const id of ["metrics", "results", "relations", "overlap", "column", "stats", "bars", "run-summary", "reference-note"]) {
     $(id).replaceChildren();
   }
   $("warnings").querySelector("span").textContent = "";

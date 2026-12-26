@@ -45,6 +45,7 @@ def main():
         nargs="+",
         choices=[
             "cart",
+            "tree-adaptive",
             "cart-joint",
             "cart-balanced",
             "cart-balanced-filtered",
@@ -75,6 +76,18 @@ def main():
                     synthetic = train.copy()
                 elif method in CALIBRATED or method == GUARDED:
                     synthetic = draw(train, method, seed, categories=cats)
+                elif method == "tree-adaptive":
+                    names = [f"c{i}" for i in range(train.shape[1])]
+                    coded = train.reset_index(drop=True).set_axis(names, axis=1)
+                    synthetic = synthesize(
+                        coded,
+                        Options(
+                            method=method,
+                            n_samples=len(coded),
+                            seed=seed,
+                            categorical=[new for new, col in zip(names, train) if col in cats],
+                        ),
+                    ).set_axis(train.columns, axis=1)
                 else:
                     joint = []
                     if "-joint" in method:

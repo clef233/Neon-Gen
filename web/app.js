@@ -3,6 +3,7 @@ import { clearReport, renderReport } from "./report.js";
 
 const methods = {
   "cart": ["逐列决策树  ·  CART", "按列顺序学习答案之间的关系，适合混合数值和分类的问卷。"],
+  "tree-adaptive": ["自适应依赖树  ·  实验", "按依赖树生成，再校准所有题对。等量生成且不过滤时会保留全部原始取值，需先移除敏感字段。"],
   "chow-liu": ["依赖树  ·  Chow–Liu", "根据互信息连接关系密切的题目，每题依据一个相邻题目的答案抽样。"],
   "copula": ["高斯 Copula", "保留数值的排序关系，适合同一组等级评分题。缺失模式单独抽取。"],
   "independent": ["逐列独立抽样", "各题分别抽取原有答案，用于对照。不会主动保留题间关系。"],
@@ -188,7 +189,7 @@ function validate() {
   let issue = "";
   if (!active.length) issue = "请在字段设置中保留至少一列。";
   else if (s.holdout && held < 2) issue = "留出验证至少需要 8 行数据。";
-  else if (s.calibrate && (s.n_samples < 2 || active.filter(c => c.unique + (c.missing > 0) > 1).length < 2))
+  else if ((s.calibrate || s.method === "tree-adaptive") && (s.n_samples < 2 || active.filter(c => c.unique + (c.missing > 0) > 1).length < 2))
     issue = "题对校准至少需要生成两行数据并保留两列有变化的回答。";
   else if (s.avoid_matches && active.filter(c => c.unique + (c.missing > 0) > 1).length < 2)
     issue = "过滤整行重合至少需要两列有变化的回答。";
@@ -212,6 +213,7 @@ function validate() {
   if (s.joint?.length) hints.push(s.joint.length + " 个字段将按原有组合联动抽样。");
   if (s.balanced) hints.push("已启用均衡抽样，请检查稀有答案。");
   if (s.calibrate) hints.push("已启用题对校准，请复核多题关系与跳题逻辑。");
+  if (s.method === "tree-adaptive") hints.push("请特别检查只出现一次的原始取值。");
   if (s.avoid_matches) hints.push("过滤可能改变分布，不能保证匿名。");
   if (s.holdout) hints.push(number(state.data.rows - held) + " 行训练，" + number(held) + " 行仅用于评测。");
   $("notice").hidden = !hints.length;
