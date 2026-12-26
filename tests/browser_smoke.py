@@ -82,7 +82,7 @@ def check_app(browser, url, width, folder):
     )
     expect(page.locator("#import-error")).to_contain_text("重复")
     data = "编号,分组,题1,题2\n" + "\n".join(
-        f"{i:03d},<b>甲</b>,{1 + i % 5},{5 - i % 5}" for i in range(40)
+        f"{i // 4:03d},<b>甲</b>,{1 + i % 5},{5 - i % 5}" for i in range(40)
     )
     page.set_input_files(
         "#file", {"name": "test.csv", "mimeType": "text/csv", "buffer": data.encode()}
@@ -120,7 +120,27 @@ def check_app(browser, url, width, folder):
     assert brief["method"] == "copula" and brief["field_count"] == 2
     assert not any(item in payload for item in ["编号", "题1", "分组", "题2", "甲", "test.csv"])
     page.click("#back")
+    page.get_by_label("编号处理方式").select_option("categorical")
+    page.select_option("#holdout-group", "分组")
+    expect(page.locator("#run")).to_be_disabled()
+    expect(page.locator("#validation")).to_contain_text("两个不同的组")
+    page.select_option("#holdout-group", "编号")
+    expect(page.get_by_label("编号处理方式")).to_be_disabled()
+    expect(page.get_by_label("编号处理方式")).to_have_value("exclude")
+    expect(page.locator("#run")).to_be_enabled()
+    check_layout(page, f"group-split-{width}", folder)
+    page.click("#run")
+    expect(page.locator("#run-summary")).to_contain_text("整组留出")
+    expect(page.locator("#reference-note")).to_contain_text("训练 8 组，留出 2 组")
+    with page.expect_download() as event:
+        page.click("#json")
+    contents = event.value.path().read_text("utf-8")
+    assert json.loads(contents)["holdout_groups"] == 2 and "编号" not in contents
+    page.click("#back")
     page.click("#reset-settings")
+    expect(page.locator("#split-controls")).to_be_hidden()
+    expect(page.get_by_label("编号处理方式")).to_be_enabled()
+    expect(page.get_by_label("编号处理方式")).to_have_value("exclude")
     expect(page.locator("#method")).to_have_value("cart")
     expect(page.locator("#rows")).to_have_value("40")
     page.get_by_label("分组处理方式").select_option("categorical")

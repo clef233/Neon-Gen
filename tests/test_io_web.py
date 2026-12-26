@@ -196,6 +196,28 @@ def test_static_assets_and_api(client):
         assert app.preview(frame) == result["preview"]
 
 
+def test_grouped_web_and_cli_match_without_exporting_group_names(client, tmp_path):
+    source = "private_cluster,a,b\n" + "\n".join(
+        f"secret_house_{i // 3},{i % 4},{i % 3}" for i in range(60)
+    )
+    response = post(
+        client, {"holdout": 20, "holdout_group": "private_cluster"}, content=source.encode()
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["summary"]["train_groups"] == 16
+    assert data["report"]["holdout_groups"] == 4
+    assert "private_cluster" not in response.text and "secret_house" not in response.text
+    for suffix, payload in data["files"].items():
+        assert list(read_table("out." + suffix, base64.b64decode(payload))) == ["a", "b"]
+    src, path = tmp_path / "input.csv", tmp_path / "summary.json"
+    src.write_text(source)
+    main(
+        [str(src), "--holdout", "20", "--holdout-group", "private_cluster", "--summary", str(path)]
+    )
+    assert json.loads(path.read_text()) == data["summary"]
+
+
 def test_api_exclusion_correct_types_and_nulls(client):
     result = post(
         client,

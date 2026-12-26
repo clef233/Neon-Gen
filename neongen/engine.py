@@ -43,6 +43,7 @@ class Options(BaseModel):
     guard_pairs: bool = False
     avoid_matches: bool = False
     holdout: int = Field(default=0, ge=0, le=50)
+    holdout_group: str | None = Field(default=None, exclude=True, repr=False)
     min_leaf: int | None = Field(default=None, ge=1, le=100_000)
     epochs: int = Field(default=500, ge=1, le=1000)
     batch_size: int = Field(default=100, ge=2, le=2048)
@@ -53,6 +54,11 @@ class Options(BaseModel):
 
     @model_validator(mode="after")
     def validate_model(self):
+        if self.holdout_group is not None:
+            if not self.holdout or not self.holdout_group.strip():
+                raise ValueError("请同时指定留出比例和有效的分组列")
+            if self.holdout_group in (self.categorical or []) + self.scale + self.joint:
+                raise ValueError("分组列仅用于划分，不能参与建模或计分")
         if self.avoid_matches and self.method not in {
             "cart",
             "independent",
@@ -82,11 +88,18 @@ class Options(BaseModel):
                 raise ValueError("请提供本地权重目录")
         return self
 
+    @property
+    def omitted(self):
+        """The partition key cannot be a feature, even on a remote model."""
+        if self.holdout_group is None or self.holdout_group in self.exclude:
+            return self.exclude
+        return [*self.exclude, self.holdout_group]
+
 
 def select_columns(data, options):
-    if not set(options.exclude).issubset(data):
+    if not set(options.omitted).issubset(data):
         raise ValueError("待排除的列不存在")
-    train = data.drop(columns=options.exclude)
+    train = data.drop(columns=options.omitted)
     cats = categoricals(train, options.categorical)
     validate(train, cats)
     if options.scale:
@@ -201,19 +214,60 @@ def _generate(train, cats, options, allow_remote):
     raise ValueError("过滤整行重合后，四轮抽样仍无法生成足够的新组合。请尝试其他方法或关闭过滤。")
 
 
+def _grouped_positions(group, size, rng):
+    """Pick a random prefix of whole groups, using only IDs and group sizes.
+
+    A group larger than half the table must stay in training. All missing
+    keys share one group. Shuffle within the two partitions as well.
+    """
+    codes, levels = pd.factorize(group, use_na_sentinel=False)
+    counts = np.bincount(codes)
+    order = rng.permutation(len(levels))
+    limit = len(group) // 2
+    order = order[counts[order] <= limit]
+    cumulative = counts[order].cumsum()
+    allowed = np.flatnonzero((cumulative >= 2) & (cumulative <= limit))
+    if allowed.size:
+        end = allowed[np.argmin(np.abs(cumulative[allowed] - size))]
+        chosen = order[: end + 1]
+    else:
+        # A one-row prefix followed by a half-table group can skip every
+        # feasible size. Fall back to one eligible group, never to row splitting.
+        chosen = order[counts[order] >= 2][:1]
+        if not len(chosen):
+            raise ValueError("无法整组留出，请检查分组列。留出需至少两行且不超过总行数的一半")
+    test = np.zeros(len(levels), dtype=bool)
+    test[chosen] = True
+    rows = rng.permutation(len(group))
+    mask = test[codes[rows]]
+    stats = {"train_groups": len(levels) - len(chosen), "holdout_groups": len(chosen)}
+    return rows[~mask], rows[mask], stats
+
+
 def _prepare(data, options):
     if not options.holdout:
-        return (*select_columns(data, options), None)
+        return (*select_columns(data, options), None, {})
     size = (len(data) * options.holdout + 50) // 100
-    if size < 2 or len(data) - size < 2:
+    key = options.holdout_group
+    if len(data) < 4 or (key is None and size < 2):
         raise ValueError("训练和留出部分各需至少两行，请增加数据或调整留出比例")
     # Positional split so duplicate user indices never pull held-out rows into training.
     rng = np.random.default_rng([options.seed, 1])
-    positions = rng.permutation(len(data))
-    train, cats = select_columns(data.iloc[positions[size:]], options)
-    held = data.iloc[positions[:size]].drop(columns=options.exclude)
+    if key is None:
+        positions = rng.permutation(len(data))
+        fitting, testing, stats = positions[size:], positions[:size], {}
+    else:
+        if key not in data or not data.columns.is_unique:
+            raise ValueError("请指定一个存在且唯一的分组列")
+        fitting, testing, stats = _grouped_positions(data[key], size, rng)
+    train, cats = select_columns(data.iloc[fitting], options)
+    held = data.iloc[testing].drop(columns=options.omitted)
+    if key is not None:
+        # A Python caller may have a duplicate copy of the key in the row index.
+        train = train.reset_index(drop=True)
+        held = held.reset_index(drop=True)
     validate(held, cats)
-    return train, cats, held
+    return train, cats, held, stats
 
 
 def estimate_hosted(data: pd.DataFrame, options: Options, *, allow_remote=False):
@@ -221,7 +275,7 @@ def estimate_hosted(data: pd.DataFrame, options: Options, *, allow_remote=False)
         raise ValueError("仅支持 TabPFN-4 托管报价")
     from tabpfn_generator import TabPFNGenerator
 
-    train, cats, _ = _prepare(data, options)
+    train, cats, _, _ = _prepare(data, options)
     model = TabPFNGenerator(
         version="v4",
         seed=options.seed,
@@ -233,12 +287,12 @@ def estimate_hosted(data: pd.DataFrame, options: Options, *, allow_remote=False)
 
 
 def synthesize(data: pd.DataFrame, options: Options, *, allow_remote=False) -> pd.DataFrame:
-    train, cats, _ = _prepare(data, options)
+    train, cats, _, _ = _prepare(data, options)
     return _generate(train, cats, options, allow_remote)[0]
 
 
 def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False):
-    train, cats, held = _prepare(data, options)
+    train, cats, held, split_info = _prepare(data, options)
     generated, rejected = _generate(train, cats, options, allow_remote)
     report = evaluate(train, generated, cats, reference=held)
     if options.scale:
@@ -271,6 +325,10 @@ def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False)
             "等量生成且不过滤时会保留训练中每列的所有原始取值，不能保证匿名。"
         )
     if held is not None:
+        if split_info:
+            report.update(split_info)
+            if data[options.holdout_group].isna().any():
+                report["warnings"].append("分组编号有缺失，所有缺失编号按同一组处理。")
         report["holdout_matches"] = int(row_matches(held, generated).sum())
         report.update(holdout_checks(train, held, generated, cats, options.seed))
         if len(held) < 30:

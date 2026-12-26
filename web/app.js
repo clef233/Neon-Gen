@@ -72,6 +72,8 @@ function fields() {
   body.replaceChildren();
   $("joint").replaceChildren();
   state.columns = state.data.columns.map(c => ({...c, type: c.numeric ? "numerical" : "categorical", key: ""}));
+  $("holdout-group").replaceChildren(...options([["", "按行随机"],
+    ...state.columns.map(c => [c.name, "按「" + c.name + "」整组留出"])], ""));
   for (const column of state.columns) {
     const row = body.insertRow();
     const name = el("td", column.name);
@@ -102,10 +104,30 @@ function fields() {
       if (label.hidden) linked.checked = false;
       row.classList.toggle("muted", mode.value === "exclude");
     }
+    column.setGrouping = chosen => {
+      if (chosen) mode.value = "exclude";
+      mode.disabled = state.busy || chosen;
+      mode.dataset.locked = String(chosen);
+      sync();
+    };
     sync();
     mode.onchange = () => { sync(); original(); validate(); };
     key.onchange = () => { sync(); validate(); };
   }
+  original();
+}
+
+function updatePartition() {
+  const enabled = $("holdout").checked;
+  $("split-controls").hidden = !enabled;
+  const group = $("holdout-group");
+  if (!enabled) group.value = "";
+  const selected = group.value;
+  if (!state.data) return;
+  for (const c of state.columns) c.setGrouping(c.name === selected);
+  $("split-explanation").textContent = selected ?
+    "同组只进一侧，行数可能偏离 20%。分组列自动排除，切换后仍保留排除状态，可在字段设置中恢复。" :
+    "有重复受访者、家庭或学校时，可用匿名编号整组划分。";
   original();
 }
 
@@ -141,6 +163,7 @@ async function loadFile(file, example = false) {
       Math.floor(state.config.max_cells / data.columns.length));
     $("rows").value = $("rows").defaultValue;
     fields();
+    updatePartition();
     $("table-tab").click();
     validate();
     $("live").textContent = "已载入 " + file.name;
@@ -159,6 +182,7 @@ function readSettings() {
     method, n_samples: $("rows").valueAsNumber, seed: $("seed").valueAsNumber,
     avoid_matches: method !== "ctgan" && $("avoid").checked,
     holdout: $("holdout").checked ? 20 : 0,
+    holdout_group: $("holdout").checked ? $("holdout-group").value || null : null,
     categorical: names(c => c.type === "categorical"), exclude: names(c => c.type === "exclude"),
     scale: names(c => c.key !== ""), reverse: names(c => c.key === "-")
   };
@@ -180,6 +204,7 @@ function validate() {
   if (!state.data) return;
   const s = readSettings();
   const active = state.columns.filter(c => c.type !== "exclude");
+  const group = state.columns.find(c => c.name === s.holdout_group);
   const held = Math.round(state.data.rows * s.holdout / 100);
   const max = Math.min(state.config.max_rows, Math.floor(state.config.max_cells / (active.length || 1)));
   $("rows").max = max;
@@ -190,7 +215,9 @@ function validate() {
   if (!s.calibrate && s.method === "cart") $("guard-pairs").checked = false;
   let issue = "";
   if (!active.length) issue = "请在字段设置中保留至少一列。";
-  else if (s.holdout && held < 2) issue = "留出验证至少需要 8 行数据。";
+  else if (group && (state.data.rows < 4 || group.unique + (group.missing > 0) < 2))
+    issue = "整组留出至少需要四行和两个不同的组。";
+  else if (s.holdout && !group && held < 2) issue = "按行留出验证至少需要 8 行数据。";
   else if ((s.calibrate || s.method === "tree-adaptive") && (s.n_samples < 2 || active.filter(c => c.unique + (c.missing > 0) > 1).length < 2))
     issue = "题对校准至少需要生成两行数据并保留两列有变化的回答。";
   else if (s.avoid_matches && active.filter(c => c.unique + (c.missing > 0) > 1).length < 2)
@@ -223,7 +250,12 @@ function validate() {
   if (s.calibrate) hints.push("已启用题对校准，请复核多题关系与跳题逻辑。");
   if (s.method === "tree-adaptive") hints.push("请特别检查只出现一次的原始取值。");
   if (s.avoid_matches) hints.push("过滤可能改变分布，不能保证匿名。");
-  if (s.holdout) hints.push(number(state.data.rows - held) + " 行训练，" + number(held) + " 行仅用于评测。");
+  if (group) {
+    hints.push("将按 " + number(group.unique + (group.missing > 0)) + " 个组划分，报告显示实际行数。");
+    if (group.missing) hints.push("缺失编号按同一组处理。");
+  } else if (s.holdout) {
+    hints.push(number(state.data.rows - held) + " 行训练，" + number(held) + " 行仅用于评测。");
+  }
   $("notice").hidden = !hints.length;
   $("notice").querySelector("span").textContent = hints.join(" ");
   message("validation", issue);
@@ -307,11 +339,13 @@ for (const id of ["drop", "data-card"]) {
 }
 $("example").onclick = () => loadFile(null, true);
 $("synthesis").onsubmit = generate;
+$("holdout").oninput = $("holdout-group").oninput = updatePartition;
 $("synthesis").oninput = validate;
 $("method").onchange = methodChanged;
 $("shuffle").onclick = () => { $("seed").value = Math.floor(Math.random() * 1000000); validate(); };
 $("reset-settings").onclick = () => {
   $("synthesis").reset();
+  updatePartition();
   $("advanced").open = false;
   methodChanged();
   message("error");

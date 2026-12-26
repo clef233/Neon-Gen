@@ -32,6 +32,7 @@ def main(argv=None):
     parser.add_argument(
         "--holdout", type=int, default=0, help="留出验证百分比 0–50，默认使用训练集作参照"
     )
+    parser.add_argument("--holdout-group", help="按此列整组留出，自动从建模与输出中排除")
     parser.add_argument("--categorical", nargs="*", help="全部分类列名，默认自动识别非数值列")
     parser.add_argument("--exclude", nargs="+", default=[], help="合成前排除的列名")
     parser.add_argument("--scale", nargs="+", default=[], help="同一量表的数值题，计算 Cronbach α")
@@ -97,6 +98,7 @@ def main(argv=None):
             n_samples=args.rows,
             seed=args.seed,
             holdout=args.holdout,
+            holdout_group=args.holdout_group,
             categorical=args.categorical,
             exclude=args.exclude,
             scale=args.scale,
@@ -161,6 +163,10 @@ def main(argv=None):
         print(warning, file=sys.stderr)
     if settings.holdout:
         print(f"训练 {report['train_rows']:,} 行 · 评测使用留出的 {report['reference_rows']:,} 行")
+        if "train_groups" in report:
+            print(
+                f"按组划分 · 训练 {report['train_groups']:,} 组 · 留出 {report['holdout_groups']:,} 组"
+            )
     print(
         f"{args.method} · 已生成 {len(synthetic):,} 行 · 平均边际 TV {report['marginal_tv']:.4f}"
         f" · 训练行重合率 {report['train_match']:.1%} · {args.output}"

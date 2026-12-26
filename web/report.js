@@ -161,6 +161,11 @@ export function renderReport(data, methodLabel) {
     "本报告以输入数据作参照，反映样本内拟合程度。可在工作台勾选「留出 20% 验证」。";
   const count = number(r.synthetic_rows);
   const tags = [];
+  if (r.holdout_groups != null) {
+    tags.push("整组留出");
+    $("reference-note").textContent = "训练 " + number(r.train_groups) + " 组，留出 " +
+      number(r.holdout_groups) + " 组，分组列未参与建模。" + $("reference-note").textContent;
+  }
   if (settings.balanced) tags.push("均衡");
   if (settings.screened) tags.push("特征筛选");
   if (settings.calibrate) tags.push("题对校准");

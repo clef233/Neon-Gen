@@ -276,3 +276,59 @@ def test_holdout_never_used_by_sampler(monkeypatch):
         generate_report(data.iloc[:7], options)
     with pytest.raises(ValueError):
         Options(holdout=51)
+
+
+def test_group_holdout_keeps_clusters_together_and_excludes_the_key():
+    from neongen.engine import _prepare
+    from neongen.summary import aggregate_report
+
+    data = pd.DataFrame(
+        {
+            "secret_unit": np.repeat([None, "alice", "bob", "eve", "carol"], 6),
+            "answer": np.arange(30),
+            "score": np.arange(30) % 4,
+        },
+        index=[2] * 30,
+    )
+    for seed in range(12):
+        options = Options(holdout=25, holdout_group="secret_unit", seed=seed)
+        train, cats, held, groups = _prepare(data, options)
+        assert groups == {"train_groups": 4, "holdout_groups": 1}
+        assert not cats and train.shape == (24, 2) and held.shape == (6, 2)
+        assert train.index.equals(pd.RangeIndex(24)) and held.index.equals(pd.RangeIndex(6))
+        assert not set(train.answer // 6).intersection(held.answer // 6)
+        assert sorted([*train.answer, *held.answer]) == list(range(30))
+    output, report = generate_report(data, options)
+    assert set(output) == {"answer", "score"} and report["holdout_groups"] == 1
+    assert "secret_unit" not in json.dumps(report) and "alice" not in json.dumps(report)
+    assert aggregate_report(report)["train_groups"] == 4
+    assert any("缺失编号" in s for s in report["warnings"])
+    changed = data.copy()
+    changed.iloc[held.answer, 1:] = 9000
+    repeated, other = generate_report(changed, options)
+    assert_frame_equal(output, repeated, check_exact=True)
+    assert other["columns"][0]["real"]["min"] == 9000
+
+
+def test_group_holdout_unbalanced_sizes_no_silent_row_fallback():
+    from neongen.engine import _grouped_positions
+
+    for sizes in ([1, 2, 1], [11, 2], [1, 9, 1], [2, 2], [1] * 6, [48, 42, 5, 5]):
+        ids = np.repeat(np.arange(len(sizes)), sizes)
+        for seed in range(16):
+            tr, held, counts = _grouped_positions(pd.Series(ids), 2, np.random.default_rng(seed))
+            assert not set(ids[tr]).intersection(ids[held])
+            assert 2 <= len(held) <= len(ids) // 2
+            assert sum(counts.values()) == len(sizes)
+            assert sorted([*tr, *held]) == list(range(len(ids)))
+    options = Options(holdout=20, holdout_group="unit", exclude=["unit"])
+    for group in [[1] * 12, [1] + [2] * 11]:
+        with pytest.raises(ValueError, match="整组"):
+            synthesize(pd.DataFrame({"unit": group, "q": range(12)}), options)
+    with pytest.raises(ValueError, match="分组列"):
+        synthesize(pd.DataFrame({"q": range(12)}), options)
+    with pytest.raises(ValueError, match="留出比例"):
+        Options(holdout_group="unit")
+    for key in ("categorical", "joint", "scale"):
+        with pytest.raises(ValueError, match="分组列"):
+            Options(holdout=20, holdout_group="unit", **{key: ["unit", "q"]})

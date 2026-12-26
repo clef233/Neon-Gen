@@ -54,7 +54,14 @@ def test_dimensions_only_no_holdout_or_excluded_column_or_data(service):
     data = pd.DataFrame(
         {"omit": np.arange(40), "first": ["sensitive", "other"] * 20, "last": [1, 2] * 20}
     )
-    opts = Options(method="tabpfn-v4", n_samples=20077, holdout=50, exclude=["omit"])
+    data["household_key"] = np.arange(40) // 4
+    opts = Options(
+        method="tabpfn-v4",
+        n_samples=20077,
+        holdout=50,
+        exclude=["omit"],
+        holdout_group="household_key",
+    )
     with patch.object(TabPFNGenerator, "_classifier", side_effect=AssertionError("no fit")):
         quote = estimate_hosted(data, opts, allow_remote=True)
     assert quote == Quote(3, 36000, 49000, False)

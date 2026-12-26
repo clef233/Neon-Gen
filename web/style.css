@@ -150,7 +150,10 @@ input:hover, select:hover { border-color: #9da9c3; }
 select:focus, input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px #e9eaff; }
 select:disabled { background-color: var(--base); opacity: .65; cursor: default; }
 td select { width: auto; font-size: 13px; height: 34px; }
-#method, .inputs input { margin-top: 8px; }
+#method, .inputs input, #holdout-group { margin-top: 8px; }
+#split-controls { margin-top: 12px; }
+#holdout-group { text-overflow: ellipsis; }
+#split-explanation { margin-top: 6px; color: var(--sub); font-size: 12px; line-height: 1.65; }
 .method-description {
   margin: 12px 0 22px; background: linear-gradient(105deg,#f2f3ff,#f6f7ff);
   border-radius: 10px; color: #494e88; font-size: 13px; line-height: 1.75;

@@ -116,7 +116,7 @@ def inspect_data(frame):
 def validate_job(frame, options):
     if options.method not in METHODS:
         raise ValueError("此服务未启用该方法，请选择可用的本地方法")
-    active = frame.columns.difference(options.exclude)
+    active = frame.columns.difference(options.omitted)
     if options.n_samples > MAX_OUTPUT_ROWS or len(active) * options.n_samples > MAX_OUTPUT_CELLS:
         raise ValueError("网页导出最多 10,000 行、250,000 个单元格，请减少行数或列数")
     max_chars = sum(frame[c].str.len().max() for c in active if frame[c].dtype == "string")
