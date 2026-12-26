@@ -6,9 +6,10 @@ import pytest
 from pandas.testing import assert_frame_equal
 from sklearn.tree import DecisionTreeClassifier
 
-from benchmarks.research import wide
+from benchmarks.research import score_wide, wide
 from neongen import sampling
 from neongen.engine import Options, synthesize
+from neongen.evaluation import evaluate
 
 
 def test_coded_inputs_and_round_trip():
@@ -72,3 +73,40 @@ def test_research_path_same_as_user_models():
             frame, Options(n_samples=len(frame), seed=17, categorical=cats, **options)
         )
         assert_frame_equal(expected, calls[key])
+
+
+def test_all_pair_scorer_agrees_with_individual_contingency_tables():
+    rng = np.random.default_rng(84)
+
+    def sample(n):
+        return pd.DataFrame(
+            {
+                "x": rng.choice(["E", "NA", "00", "0"], size=n).astype(object),
+                "y": rng.integers(0, 18, size=n).astype(float),
+                "z": rng.choice([0.0, 1.0, 3.0, np.nan], size=n),
+                "constant": np.nan,
+            }
+        )
+
+    t, h, s = sample(8401), sample(7213), sample(8401)
+    s.loc[::10, "x"] = t.loc[::10, "x"] = np.nan
+    s.loc[::24, "y"] = t.loc[::24, "y"] = np.nan
+    t.loc[:1, "x"] = ["rare", "other"]
+    s.loc[5, "x"] = "rare"
+    h.loc[::10, "x"] = "unseen"
+    h.loc[::2, "y"] = 123456
+    h.loc[::8, "z"] = 23
+    table = score_wide.PairTable(t, h, ["y", "z", "constant"])
+    result = table.score(s)
+    assert (result["pairs"], result["singletons"], result["reused"]) == (6, 2, 1)
+    assert result["rare_overlap"] == 0.5
+    for key, sample, reference in [
+        ("holdout_tv", s, h),
+        ("train_tv", s, t),
+        ("target_holdout_tv", t, h),
+    ]:
+        expected = evaluate(t, sample, ["x"], reference=reference, charts=False)
+        assert result[key] == pytest.approx(expected["pair_tv"], abs=1e-13)
+    for bad in [s.drop(columns="x"), s.assign(x="invalid")]:
+        with pytest.raises(ValueError):
+            table.score(bad)
