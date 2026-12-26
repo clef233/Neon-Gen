@@ -1,0 +1,77 @@
+{
+  "CPS1988": {
+    "package": "AER",
+    "rows": 28155,
+    "columns": 7,
+    "sha256": "ef5ee9cbf3674f9cf242549517cf7801bffc5e98c1006055c9fdefebaf386251",
+    "group": null,
+    "exclude": []
+  },
+  "catholic": {
+    "package": "wooldridge",
+    "rows": 7430,
+    "columns": 13,
+    "sha256": "26f7523fe8fed6dd92d51a949703d8b2e606f99588806af08a44b7038d90127f",
+    "group": "id",
+    "exclude": []
+  },
+  "Fertility2": {
+    "package": "AER",
+    "rows": 30000,
+    "columns": 8,
+    "sha256": "d037045571bd7e96c31a2f96fd6e854fcace0c1e67a18c9ea3316c84fc0c86d9",
+    "group": null,
+    "exclude": []
+  },
+  "charity": {
+    "package": "wooldridge",
+    "rows": 4268,
+    "columns": 8,
+    "sha256": "bbfae7854e82e9d8b17f316ecd1fcf19ea435c81ce1347861334fc5141ea5208",
+    "group": null,
+    "exclude": [
+      "respond"
+    ]
+  },
+  "BudgetFood": {
+    "package": "Ecdat",
+    "rows": 23972,
+    "columns": 6,
+    "sha256": "f1a308b45002f856eddffb3f23ac2e255a4542fb1c846a6e48cdb49d61ca0eeb",
+    "group": null,
+    "exclude": []
+  },
+  "Kakadu": {
+    "package": "Ecdat",
+    "rows": 1827,
+    "columns": 22,
+    "sha256": "a63f2a087bfb7df81495bf9c34bd35f7ab4d584595f4a86d530f47d13e47139c",
+    "group": null,
+    "exclude": [
+      "lower",
+      "upper"
+    ]
+  },
+  "k401ksubs": {
+    "package": "wooldridge",
+    "rows": 9275,
+    "columns": 11,
+    "sha256": "62128c8706a238eee9dfef75776fbf2b518f9d6ac0788a1f69ef1eb7ead8d78f",
+    "group": null,
+    "exclude": [
+      "incsq",
+      "agesq"
+    ]
+  },
+  "anes_vote84": {
+    "package": "stevedata",
+    "rows": 2257,
+    "columns": 9,
+    "sha256": "c3506b72d976d2fda13631c78b220d19a2a16bfb546d84969f5446ad10cc23cb",
+    "group": "uid",
+    "exclude": [
+      "south",
+      "govrace"
+    ]
+  }
+}
