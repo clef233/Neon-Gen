@@ -1,0 +1,54 @@
+"""Private IPC entry point. Reads one anonymous training matrix from stdin."""
+
+import io
+import sys
+
+import numpy as np
+import pandas as pd
+
+from .generators import METHODS, generate
+
+
+def _audit(event, args):
+    # Defense in depth during generation. This Python hook is not a system sandbox.
+    if event.startswith("socket.") or event in {"subprocess.Popen", "os.system"}:
+        raise PermissionError("Network and child processes are disabled")
+    if (
+        event == "open"
+        and not isinstance(args[0], int)
+        and not str(args[0]).endswith((".pyc", ".py", ".pyd", ".so"))
+    ):
+        raise PermissionError("Data files are unavailable to generators")
+
+
+def main():
+    sys.addaudithook(_audit)
+    with np.load(io.BytesIO(sys.stdin.buffer.read()), allow_pickle=False) as data:
+        if set(data.files) != {"values", "categories", "seed", "methods"}:
+            raise ValueError("Unexpected training payload")
+        frame = pd.DataFrame(data["values"])
+        frame.columns = [f"c{i}" for i in range(frame.shape[1])]
+        categories = frame.columns[data["categories"]].tolist()
+        seed, methods = int(data["seed"]), tuple(data["methods"].tolist())
+    if not set(methods) <= set(METHODS):
+        raise ValueError("Invalid model")
+    # Return positions within each training column. No generated files on disk.
+    keys = [pd.Index(frame[c].drop_duplicates()) for c in frame]
+    positions = [np.flatnonzero(~frame[c].duplicated()) for c in frame]
+    output = {}
+    for name, sample, elapsed in generate(frame, categories, seed, methods):
+        indices = np.empty(frame.shape, dtype=np.int32)
+        for j, c in enumerate(frame):
+            level = keys[j].get_indexer(sample[c])
+            if (level < 0).any():
+                raise ValueError("A generator produced an unknown level")
+            indices[:, j] = positions[j][level]
+        output[name] = indices
+        output[name + "_seconds"] = elapsed
+    buffer = io.BytesIO()
+    np.savez(buffer, **output)
+    sys.stdout.buffer.write(buffer.getvalue())
+
+
+if __name__ == "__main__":
+    main()

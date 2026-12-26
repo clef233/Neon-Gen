@@ -162,7 +162,7 @@ def _exchange(syn, raw, positions, known, column, target, observed, current, lef
         keep = keep[: len(keep) // 2]
 
 
-def calibrate_pairs(train, sample, categories, seed, *, guard_pairs=False):
+def calibrate_pairs(train, sample, categories, seed, *, guard_pairs=False, target_fn=_target):
     """Rearrange a CART sample without changing the values available in any column."""
     n, d = train.shape
     m = len(sample)
@@ -188,7 +188,7 @@ def calibrate_pairs(train, sample, categories, seed, *, guard_pairs=False):
             column = (col, np.delete(np.arange(d), col), offsets)
             observed = _counts(source, *column)
             current = _counts(syn, *column)
-            target = _target(observed, margins, offsets, col, n, m)
+            target = target_fn(observed, margins, offsets, col, n, m)
             if support is not None:
                 support.prepare(col)
             for start in range(0, len(left), batch):

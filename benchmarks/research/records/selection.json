@@ -1,0 +1,5 @@
+{
+  "method": "tree-adaptive",
+  "reference": "balanced-guarded",
+  "excluded": []
+}

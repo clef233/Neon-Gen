@@ -90,3 +90,6 @@ benchmark-results.json
 !benchmarks/calibrated/adult.csv
 !benchmarks/calibrated/support.csv
 !benchmarks/calibrated/support_tasks.csv
+!benchmarks/research/records/development.csv.gz
+!benchmarks/research/records/development_tasks.csv.gz
+!benchmarks/research/records/ranking.csv
