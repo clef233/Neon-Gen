@@ -38,6 +38,7 @@ class Options(BaseModel):
     reverse: list[str] = Field(default_factory=list)
     joint: list[str] = Field(default_factory=list)
     balanced: bool = False
+    screened: bool = False
     calibrate: bool = False
     guard_pairs: bool = False
     avoid_matches: bool = False
@@ -64,6 +65,8 @@ class Options(BaseModel):
             raise ValueError("自适应依赖树没有 CART 叶节点参数")
         if self.balanced and self.method != "cart":
             raise ValueError("均衡抽样仅适用于 CART")
+        if self.screened and (self.method != "cart" or self.joint):
+            raise ValueError("特征筛选仅适用于未设置人工联动的 CART")
         if self.calibrate and (self.method != "cart" or self.joint):
             raise ValueError("题对校准仅适用于未设置人工联动的 CART")
         if self.guard_pairs and not self.calibrate:
@@ -122,7 +125,16 @@ def select_columns(data, options):
 def _sample(train, cats, opts, allow_remote):
     size, seed = opts.n_samples, opts.seed
     if opts.method == "cart":
-        sample = sampling.cart(train, cats, size, seed, opts.min_leaf, opts.joint, opts.balanced)
+        sample = sampling.cart(
+            train,
+            cats,
+            size,
+            seed,
+            opts.min_leaf,
+            opts.joint,
+            opts.balanced,
+            screened=opts.screened,
+        )
         if opts.calibrate:
             from .calibration import calibrate_pairs
 
@@ -278,6 +290,16 @@ def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False)
         )
     if options.balanced:
         report["warnings"].append("均衡抽样使叶内各记录被抽取次数尽量接近，也会保留更多稀有答案。")
+    if options.screened:
+        width = int(np.ceil(np.sqrt(train.shape[1])))
+        report["predictor_limit"] = width
+        if train.shape[1] - 1 > width:
+            report["warnings"].append(
+                f"按训练集互信息筛选，每列最多参考 {width} 个前序字段。"
+                "可能遗漏单独关联较弱、共同作用较强的字段，请用留出数据检查。"
+            )
+        else:
+            report["warnings"].append("字段较少，特征筛选未缩小前序字段范围。")
     if options.calibrate:
         report["warnings"].append(
             "实验性题对校准已启用。交换可能改变多题关系和跳题逻辑，"

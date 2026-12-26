@@ -46,6 +46,8 @@ python app.py
 
 CART 高级设置支持**均衡抽样**和**联动抽样**。均衡抽样让同一叶节点内每个训练回答被抽取的次数尽量接近。联动抽样将一组指定字段从同一条记录中取出，例如家庭人数和子女数。联动会同时保留错误和稀有组合，请先清理输入数据。若使用联动，请公开具体字段、选择依据和选择时间。受约束的关系不能用来证明模型能自动学到这些关系。
 
+**宽表特征筛选**可减少每棵树的预测字段。使用高级设置或 `--screened`，每列按训练集互信息从前面的字段中选择，数量上限是保留列数的平方根向上取整。例如 100 列时至多选 10 列。与人工联动互斥。速度和题间关系的保留可能同时受影响，建议使用同一留出划分对照开启前后的结果。
+
 **题对校准**是默认关闭的 CART 实验选项，与人工联动互斥。它按训练表中的所有列对调整合成表，在同一列内交换取值。可另外勾选「检查常见取值组合」，约束交换时引入的新组合。建议留出验证，同时核对问卷的跳题和逻辑规则。三份新调查的平均题对误差均下降，Adult 收入预测却变差，详见[分项结果](benchmarks/CALIBRATION_RESULTS.md)。
 
 除 CTGAN 和 TabPFN 外，上述方法均可过滤与训练记录完全重合的行。只比较保留字段，缺失视为相同，最多尝试四批。如果组合不足，程序会明确失败。过滤可能改变统计关系，也无法识别所有近似记录。检查报告里的单例值指标，原表中只出现一次的回答仍可能在合成表中出现。**工作台没有差分隐私保证。** 另有[限定值域的研究实验](benchmarks/research/PRIVACY.md)。
@@ -57,6 +59,8 @@ python -m neongen 问卷调查数据示例.csv -o synthetic.xlsx \
   --method cart --rows 100 --seed 42 --balanced --report report.json
 python -m neongen 问卷调查数据示例.csv -o calibrated.csv \
   --method cart --balanced --calibrate --guard-pairs --holdout 20 --report calibrated.json
+python -m neongen 问卷调查数据示例.csv -o screened.csv \
+  --method cart --balanced --screened --holdout 20 --summary screened.json
 python -m neongen 问卷调查数据示例.csv -o tree.csv \
   --method tree-adaptive --rows 100 --seed 42 --report tree.json
 python -m neongen 问卷调查数据示例.csv --holdout 50 --summary summary.json

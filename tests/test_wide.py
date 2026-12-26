@@ -63,6 +63,7 @@ def test_research_path_same_as_user_models():
     assert set(calls) == set(wide.METHODS)
     for key, options in [
         ("balanced", {"method": "cart", "balanced": True}),
+        ("screened", {"method": "cart", "balanced": True, "screened": True}),
         (
             "balanced-guarded",
             {"method": "cart", "balanced": True, "calibrate": True, "guard_pairs": True},

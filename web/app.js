@@ -164,6 +164,7 @@ function readSettings() {
   };
   if (method === "cart") {
     settings.balanced = $("balanced").checked;
+    settings.screened = $("screened").checked;
     settings.calibrate = $("calibrate").checked;
     settings.guard_pairs = settings.calibrate && $("guard-pairs").checked;
     if ($("leaf").value) settings.min_leaf = $("leaf").valueAsNumber;
@@ -183,7 +184,8 @@ function validate() {
   const max = Math.min(state.config.max_rows, Math.floor(state.config.max_cells / (active.length || 1)));
   $("rows").max = max;
   $("calibrate").disabled = s.method !== "cart" || Boolean(s.joint?.length);
-  $("joint-group").disabled = Boolean(s.calibrate);
+  $("screened").disabled = $("calibrate").disabled;
+  $("joint-group").disabled = Boolean(s.calibrate || s.screened);
   $("guard-pairs").disabled = $("guard-label").hidden = $("guard-info").hidden = !s.calibrate;
   if (!s.calibrate && s.method === "cart") $("guard-pairs").checked = false;
   let issue = "";
@@ -212,6 +214,12 @@ function validate() {
   if (s.method === "ctgan") hints.push("CTGAN 训练可能需要数分钟，请保持页面打开。");
   if (s.joint?.length) hints.push(s.joint.length + " 个字段将按原有组合联动抽样。");
   if (s.balanced) hints.push("已启用均衡抽样，请检查稀有答案。");
+  if (s.screened && active.length) {
+    const limit = Math.ceil(Math.sqrt(active.length));
+    hints.push(active.length - 1 > limit ?
+      "每列最多参考 " + limit + " 个前序字段，建议开启留出验证。" :
+      "字段较少，特征筛选不会缩小范围。");
+  }
   if (s.calibrate) hints.push("已启用题对校准，请复核多题关系与跳题逻辑。");
   if (s.method === "tree-adaptive") hints.push("请特别检查只出现一次的原始取值。");
   if (s.avoid_matches) hints.push("过滤可能改变分布，不能保证匿名。");

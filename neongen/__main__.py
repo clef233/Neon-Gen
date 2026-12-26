@@ -39,6 +39,9 @@ def main(argv=None):
     parser.add_argument("--joint", nargs="+", default=[], help="CART 中须联动抽样的一组列名")
     parser.add_argument("--balanced", action="store_true", help="CART 在叶节点内均衡抽取各条记录")
     parser.add_argument(
+        "--screened", action="store_true", help="CART 在训练集上按互信息筛选前序字段，适合宽表"
+    )
+    parser.add_argument(
         "--calibrate", action="store_true", help="实验性 CART 题对校准，不可与 --joint 同用"
     )
     parser.add_argument(
@@ -107,6 +110,7 @@ def main(argv=None):
             query_rows=args.query_rows,
             joint=args.joint,
             balanced=args.balanced,
+            screened=args.screened,
             calibrate=args.calibrate,
             guard_pairs=args.guard_pairs,
             avoid_matches=args.avoid_matches,

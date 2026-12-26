@@ -114,6 +114,8 @@
                   <p>数值越小，越容易保留局部关系，也越容易重合。</p>
                   <label class="check"><input type="checkbox" id="balanced">叶内均衡抽样</label>
                   <p>尽量均匀使用同一叶节点内的回答，减少比例波动。也可能保留更多稀有答案。</p>
+                  <label class="check"><input type="checkbox" id="screened" aria-describedby="screen-info">宽表特征筛选（实验）</label>
+                  <p id="screen-info">仅在训练集计算互信息，选取相关性较强的前序字段。可能遗漏多题交互，与人工联动互斥。</p>
                   <label class="check"><input type="checkbox" id="calibrate" aria-describedby="calibration-info">题对校准（实验）</label>
                   <p id="calibration-info">在合成表同列内交换答案，调整所有题对的分布。与人工联动互斥，建议同时开启留出验证。</p>
                   <label class="check" id="guard-label" hidden><input type="checkbox" id="guard-pairs" aria-describedby="guard-info" disabled>检查常见取值组合</label>

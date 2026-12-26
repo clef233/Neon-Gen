@@ -162,6 +162,7 @@ export function renderReport(data, methodLabel) {
   const count = number(r.synthetic_rows);
   const tags = [];
   if (settings.balanced) tags.push("均衡");
+  if (settings.screened) tags.push("特征筛选");
   if (settings.calibrate) tags.push("题对校准");
   if (settings.guard_pairs) tags.push("组合检查");
   if (settings.joint.length) tags.push("人工联动");
@@ -189,6 +190,7 @@ export function renderReport(data, methodLabel) {
     number(r.unique_matched_rows) + " 条在合成表中再次出现。仅对参与合成的字段进行比较。", "hint"));
   $("chart-tab").click();
   const prefix = "neongen-synthetic-" + settings.method + (settings.balanced ? "-balanced" : "") +
+    (settings.screened ? "-screened" : "") +
     (settings.calibrate ? "-calibrated" : "") + (settings.guard_pairs ? "-guarded" : "") +
     (settings.joint.length ? "-joint" : "") +
     (settings.avoid_matches ? "-filtered" : "") + "-" + settings.seed;
