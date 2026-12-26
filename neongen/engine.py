@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import sampling
 from .evaluation import cronbach_alpha, evaluate, holdout_checks, row_matches
+from .groups import group_labels
 from .response import compare_answers, pattern_overlap
 from .schema import categoricals, data_warnings, validate
 from .weights import MODELS as WEIGHTS
@@ -237,7 +238,8 @@ def _grouped_positions(group, size, rng):
     A group larger than half the table must stay in training. All missing
     keys share one group. Shuffle within the two partitions as well.
     """
-    codes, levels = pd.factorize(group, use_na_sentinel=False)
+    labels = group_labels(group)
+    codes, levels = pd.factorize(labels, use_na_sentinel=False)
     counts = np.bincount(codes)
     order = rng.permutation(len(levels))
     limit = len(group) // 2
@@ -258,6 +260,9 @@ def _grouped_positions(group, size, rng):
     rows = rng.permutation(len(group))
     mask = test[codes[rows]]
     stats = {"train_groups": len(levels) - len(chosen), "holdout_groups": len(chosen)}
+    aliases = group.nunique(dropna=False) - len(levels)
+    if aliases > 0:
+        stats["merged_group_labels"] = aliases
     return rows[~mask], rows[mask], stats
 
 
@@ -283,7 +288,12 @@ def read_input(filename, content, options):
     from .tables import check_training_import, parse_cells, read_cells
 
     cells = read_cells(filename, content)
-    data = parse_cells(cells, options.as_text)
+    # Group codes are identifiers even if they look numeric. Preserve the input
+    # representation until comparison, particularly for long IDs and decimals.
+    labels = list(options.as_text)
+    if options.holdout_group in cells:
+        labels.append(options.holdout_group)
+    data = parse_cells(cells, labels)
     if options.holdout:
         fitting, _, _ = _holdout_positions(data, options)
         check_training_import(cells, data, fitting, ignore=options.omitted, as_text=options.as_text)
@@ -362,7 +372,12 @@ def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False)
     if held is not None:
         if split_info:
             report.update(split_info)
-            if data[options.holdout_group].isna().any():
+            if split_info.get("merged_group_labels"):
+                report["warnings"].append(
+                    f"核对编号写法后分组数减少了 {split_info['merged_group_labels']:,}。"
+                    "请确认大小写、全半角或数字格式不同的编号是否代表同一组。"
+                )
+            if group_labels(data[options.holdout_group]).isna().any():
                 report["warnings"].append("分组编号有缺失，所有缺失编号按同一组处理。")
         report["holdout_matches"] = int(row_matches(held, generated).sum())
         report.update(holdout_checks(train, held, generated, cats, options.seed))

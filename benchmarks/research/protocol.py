@@ -72,16 +72,18 @@ def split(frame, groups, seed, n=512, held=1024):
 
 def custom(path, group, *, base=16100, train=512, as_text=()):
     """One-based grouping column. Discard it before generation and suppress all field names."""
+    from neongen.groups import group_labels
+
+    if group in as_text:
+        raise ValueError("The grouping key is not a modeled text field")
 
     def partitions(frame):
         if group is not None and not 1 <= group <= len(frame.columns):
             raise ValueError("Group position out of range")
-        if group in as_text:
-            raise ValueError("The grouping key is not a modeled text field")
         if len(frame) < train + 1024:
             raise ValueError(f"Need at least {train + 1024:,} rows before grouping")
         key = frame.columns[group - 1] if group is not None else None
-        labels = frame[key] if key is not None else None
+        labels = group_labels(frame[key]) if key is not None else None
         positions = pd.DataFrame({"position": np.arange(len(frame))})
         for i in range(1, 11):
             try:
@@ -90,10 +92,11 @@ def custom(path, group, *, base=16100, train=512, as_text=()):
                 raise ValueError(f"Not enough independent groups for split {base + i}") from exc
             yield fitting.position.to_numpy(), (key,)
 
-    frame = custom_survey(path, as_text=as_text, partitions=partitions)
+    literal = as_text if group is None else [*as_text, group]
+    frame = custom_survey(path, as_text=literal, partitions=partitions)
     groups = None
     if group is not None:
-        groups = frame.pop(frame.columns[group - 1])
+        groups = group_labels(frame.pop(frame.columns[group - 1]))
     if not 3 <= frame.shape[1] <= 32:
         raise ValueError("Keep 3 to 32 substantive columns")
     return frame, groups

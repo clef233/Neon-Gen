@@ -2,7 +2,7 @@
 
 [主结果](RESULTS.md) · [方案](PLAN.md) · [开发选择](METHODS.md) · [计数实验](PRIVACY.md) · [旧表复评](EXTERNAL.md)
 
-复现四组补充研究见[企业主调查、TabPFN 3.5、八表迁移和六表回归](SUPPLEMENT.md)。在自己的 CSV 或 XLSX 上验证方法见[分组留出与离线报告](TRANSFER.md)。
+复现五组补充研究见[企业主调查、TabPFN 3.5、八表迁移、六表回归与作答模式](SUPPLEMENT.md)。在自己的 CSV 或 XLSX 上验证方法见[分组留出与离线报告](TRANSFER.md)。
 
 从完整 Git 仓库根目录运行。使用 Bash、Linux 和 Python 3.12。项目基础依赖见 [requirements.txt](../../requirements.txt)。评分代码与压缩后的统计记录均可本地检查，不需要 API、原始调查或模型权重。
 

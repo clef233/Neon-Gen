@@ -85,6 +85,12 @@ def test_scores_match_copy_control_keep_all_candidates_and_report_no_labels(
         assert copy[key] == pytest.approx(report["real_training"][key])
     assert copy["brier"] is not None and another["train_match"] < 1
     assert copy["proximity"]["control"] == another["proximity"]["control"]
+    assert copy["response"] == report["real_training"]["response"]
+    assert copy["response"]["pattern_match"] == 1
+    assert copy["response"]["response_pairs"] == 3
+    assert copy["response"]["eligible_pairs"] == 6
+    assert "natural" in report and "pattern_match" in report["natural"]["response"]
+    assert "by_pair" not in saved
     with pytest.raises(SystemExit):
         holdout.main(command)
     assert out.read_text() == saved

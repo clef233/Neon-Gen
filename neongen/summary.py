@@ -46,6 +46,7 @@ def aggregate_report(report):
                 "train_rows",
                 "train_groups",
                 "holdout_groups",
+                "merged_group_labels",
                 "reference_rows",
                 "synthetic_rows",
                 "predictor_limit",

@@ -7,21 +7,21 @@ party kept it before the evaluation. See HOLDOUT.md for the trust limits.
 import argparse
 import hashlib
 import json
-import unicodedata
-from decimal import Decimal, InvalidOperation
 from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
 
 from neongen.evaluation import evaluate, holdout_checks, row_matches
+from neongen.groups import group_key
+from neongen.response import compare_answers, pattern_overlap
 from neongen.schema import categoricals
 from neongen.tables import MAX_FILE, parse_cells, read_cells
 
 from .generalization import brier
 from .research.transfer import losses, scaled_mae, singletons
 
-PROTOCOL = "neongen-external-1"
+PROTOCOL = "neongen-external-2"
 DISTRIBUTION = ("marginal_tv", "pair_tv", "missing_gap", "spearman_mae", "spearman_pairs")
 OVERLAP = ("train_match", "matched_rows", "unique_matched_rows", "duplicate_rows")
 SOURCES = (
@@ -29,6 +29,8 @@ SOURCES = (
     "benchmarks/generalization.py",
     "benchmarks/research/transfer.py",
     "neongen/evaluation.py",
+    "neongen/groups.py",
+    "neongen/response.py",
     "neongen/schema.py",
     "neongen/tables.py",
 )
@@ -62,17 +64,9 @@ def _commit(train, samples, group, as_text):
 
 
 def _group_keys(values):
-    # Be conservative about group IDs copied between CSV and spreadsheets.
-    keys = set()
-    for raw in values:
-        text = unicodedata.normalize("NFKC", str(raw)).strip().casefold()
-        if raw is None or not text:
-            raise ValueError("外部复评的分组编号不能为空")
-        try:
-            number = Decimal(text)
-        except InvalidOperation:
-            number = None
-        keys.add(number if number is not None and number.is_finite() else text)
+    keys = {group_key(raw) for raw in values}
+    if None in keys:
+        raise ValueError("外部复评的分组编号不能为空")
     return keys
 
 
@@ -134,6 +128,7 @@ def _score(train, held, candidate, cats, *, real=False):
     result = {
         **{k: metrics[k] for k in DISTRIBUTION},
         **_prediction_scores(train, held, candidate, cats),
+        "response": compare_answers(train, held, candidate, cats),
         "rows": len(candidate),
     }
     if not real:
@@ -190,7 +185,7 @@ def review(
         "checked_group": group is not None,
         "fields": train.shape[1],
         "holdout_rows": len(held),
-        "natural": singletons(train, held, cats),
+        "natural": {**singletons(train, held, cats), "response": pattern_overlap(train, held)},
         "real_training": _score(train, held, train, cats, real=True),
         "samples": [
             {"position": i, **_score(train, held, candidate, cats)}

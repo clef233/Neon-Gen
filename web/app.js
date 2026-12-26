@@ -253,7 +253,8 @@ function validate() {
   if (s.method === "tree-adaptive") hints.push("请特别检查只出现一次的原始取值。");
   if (s.avoid_matches) hints.push("过滤可能改变分布，不能保证匿名。");
   if (group) {
-    hints.push("将按 " + number(group.unique + (group.missing > 0)) + " 个组划分，报告显示实际行数。");
+    hints.push("初步识别 " + number(group.unique + (group.missing > 0)) +
+      " 个编号。整组划分时忽略两端空格、大小写、全半角及等值数字写法，实际组数见报告。");
     if (group.missing) hints.push("缺失编号按同一组处理。");
   } else if (s.holdout) {
     hints.push(number(state.data.rows - held) + " 行训练，" + number(held) + " 行仅用于评测。");

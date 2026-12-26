@@ -1,12 +1,12 @@
-# 重跑四组补充实验
+# 重跑五组补充实验
 
-[宽表设计](WIDE_PLAN.md) · [TabPFN 对照](PFN_PLAN.md) · [八份新调查](TRANSFER_PLAN.md) · [回归系数](COEFFICIENT_PLAN.md) · [主实验](REPRODUCE.md)
+[宽表设计](WIDE_PLAN.md) · [TabPFN 对照](PFN_PLAN.md) · [八份新调查](TRANSFER_PLAN.md) · [回归系数](COEFFICIENT_PLAN.md) · [作答模式](RESPONSE_PLAN.md) · [主实验](REPRODUCE.md)
 
 运行器来自每批评分前的提交。离线核验和合并工具在本分支继续维护。原始输入、权重、逐行输出和在研文件请保存在仓库外。生成器不从归档成绩中选取种子或修改参数。每批使用原始方法，耗时受其他任务负载影响，不用于选择结果。下列步骤适用于有完整开发分支历史的 Linux 和 Bash 环境，Python 3.12，基础依赖见 [requirements.txt](../../requirements.txt)。在同一个终端、仓库根目录中执行。
 
 ## 1. 单独导出生成器与评分程序
 
-可只执行所需实验对应的导出。下列四个目录分别含 13、25、25、28 份程序和配置。实测用这些命令重新导出，与实验用代码逐个文件比较一致。运行器所在目录不放任何旧成绩或原始调查。
+可只执行所需实验对应的导出。下列五个目录分别含 13、25、25、28、28 份程序和配置。实测用这些命令重新导出，与实验用代码逐个文件比较一致。运行器所在目录不放任何旧成绩或原始调查。
 
 ```bash
 set -euo pipefail
@@ -14,7 +14,7 @@ umask 077
 unset PYTHONPATH
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 WORK=$(mktemp -d)
-mkdir "$WORK"/{wide,pfn,transfer,slopes}
+mkdir "$WORK"/{wide,pfn,transfer,slopes,response}
 base=(neongen benchmarks/{__init__,calibration,generalization,survey}.py
       benchmarks/research/{__init__,generators,protocol,run,worker}.py
       benchmarks/research/sources.json)
@@ -28,11 +28,14 @@ git archive 8c73901713f84deb2191ca31fcf1fd9582a57489 "${base[@]}" \
 git archive 6d42d024ade0b69d29945c0f5a9121a169c2385c "${base[@]}" \
   benchmarks/research/{coefficient_fit,coefficient_results,coefficients,transfer_models}.py \
   benchmarks/research/coefficient_sources.json | tar -x -C "$WORK/slopes"
+git archive e63869cf11b287d39bcb351e2ea77502017185ed "${base[@]}" \
+  benchmarks/research/{schema_trial,response,response_model}.py \
+  benchmarks/research/response_sources.json | tar -x -C "$WORK/response"
 ```
 
 ## 2. 取得指定版本的调查
 
-先核对 [Rdatasets](https://vincentarelbundock.github.io/Rdatasets/) 的来源和使用条件。此处只处理公开文件。按需调用以下函数。清单分别为 [十二份验证表](sources.json)、[八份迁移表](transfer_sources.json)和[六份回归表](coefficient_sources.json)。若上游变更，请取相符版本，不要更改校验值来混合两批评分。
+先核对 [Rdatasets](https://vincentarelbundock.github.io/Rdatasets/) 的来源和使用条件。此处只处理公开文件。按需调用以下函数。清单分别为 [十二份验证表](sources.json)、[八份迁移表](transfer_sources.json)、[六份回归表](coefficient_sources.json)和[四份作答模式表](response_sources.json)。若上游变更，请取相符版本，不要更改校验值来混合两批评分。
 
 ```bash
 download_surveys() {
@@ -54,6 +57,14 @@ PY
 download_surveys pfn sources.json
 download_surveys transfer transfer_sources.json
 download_surveys slopes coefficient_sources.json
+download_surveys response response_sources.json
+```
+
+**分组口径复查。** 旧版工作台按字面编号拆组，大小写或数字格式差异可能把同一受访者分到两侧。公开实验中共有 10 张表按组留出。保留原样本范围，按[当前编号规则](../../neongen/groups.py)比较原始分组和标准化分组。每表 10 次，100 次均未出现两侧编号重合，成员和顺序也未变。STAR 仅检查原先保留的单校学生。此检查不能发现同一个人换用无关联编号的情况，不涵盖没有分组列的数据。
+
+```bash
+python -m benchmarks.research.group_inputs --validation "$WORK/pfn-data" \
+  --transfer "$WORK/transfer-data" --slopes "$WORK/slopes-data" --response "$WORK/response-data"
 ```
 
 ## 3. 本地 TabPFN 3.5
@@ -119,3 +130,19 @@ python -m benchmarks.research.wide_results --holdout "$WORK/holdout.csv" \
 ```
 
 生成时只提供训练表和格式字典，留出仅在评分时读取。分组字段受上游集合遍历顺序影响，已预先指定 SECTOR，另报 FIPST 的结果。实测将评分拆为互不重叠的方法批次，使用 `--methods` 和 `--seeds` 可复现这种调度。合并时将所有分片分别传给 `--holdout` 与 `--official` 即可。
+
+## 6. 作答状态和答案分开生成
+
+四表原始划分的分母、共同作答对数、自然重合、目标列位置等可以从输入重新核验。这一步不调用生成器。每次划分会另起进程生成两种列序，评分时仅原列序做逐题预测。按分区调度时可加 `--repeat 1 2` 等指定序号。只能在同一实验下合并全部四张表的十个固定分区。
+
+```bash
+python -m benchmarks.research.response_inputs --input "$WORK/response-data"
+for study in STAR fertil2 reddit_finance loans_full_schema; do
+  (cd "$WORK/response" && python -B -m benchmarks.research.response \
+    --input "$WORK/response-data" --study "$study" --output "$WORK/response-out")
+done
+python -m benchmarks.research.response_results --input "$WORK/response-out" \
+  --output "$WORK/response-merged"
+```
+
+运行器按文件校验值和预定列表读表。`response_inputs` 不从任何分数反推目标题，默认核对仓库内的[输入统计](records/response_inputs.json)。合并时要求所有目标题都存在，即便某次无法评分也保留空值。十次中有缺分的指标不计该表均值。实验历史与预检修订见[研究方案](RESPONSE_PLAN.md)。
