@@ -8,6 +8,8 @@ import pandas as pd
 from neongen.engine import Options, synthesize
 from neongen.evaluation import row_matches
 
+from .calibration import CALIBRATED, draw
+
 REGIONS = {"ma": "massachusetts", "tx": "texas", "national": "national"}
 ACS_NUMERIC = ["AGEP", "NOC", "NPF", "EDU", "PINCP", "PINCP_DECILE", "POVPIP", "PWGTP", "WGTP"]
 ADULT_NUMERIC = ["age", "fnlwgt", "education.num", "capital.gain", "capital.loss", "hours.per.week"]
@@ -46,6 +48,7 @@ def main():
             "cart-joint",
             "cart-balanced",
             "cart-balanced-filtered",
+            *CALIBRATED,
             "cart-balanced-joint",
             "cart-balanced-joint-filtered",
             "chow-liu",
@@ -69,6 +72,8 @@ def main():
                 if method == "real":
                     # Use only as a calibration for the downstream predictor.
                     synthetic = train.copy()
+                elif method in CALIBRATED:
+                    synthetic = draw(train, method, seed, categories=cats)
                 else:
                     joint = []
                     if "-joint" in method:

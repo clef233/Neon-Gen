@@ -29,6 +29,9 @@ def main(argv=None):
     parser.add_argument("--joint", nargs="+", default=[], help="CART 中须联动抽样的一组列名")
     parser.add_argument("--balanced", action="store_true", help="CART 在叶节点内均衡抽取各条记录")
     parser.add_argument(
+        "--calibrate", action="store_true", help="实验性 CART 题对校准，不可与 --joint 同用"
+    )
+    parser.add_argument(
         "--avoid-matches", action="store_true", help="过滤与任一训练行完全相同的候选，不保证匿名"
     )
     parser.add_argument("--min-leaf", type=int, help="CART 叶节点最少样本数，默认随样本量调整")
@@ -67,6 +70,7 @@ def main(argv=None):
             context_rows=args.context_rows,
             joint=args.joint,
             balanced=args.balanced,
+            calibrate=args.calibrate,
             avoid_matches=args.avoid_matches,
         )
         with args.input.open("rb") as stream:

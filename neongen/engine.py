@@ -36,6 +36,7 @@ class Options(BaseModel):
     reverse: list[str] = Field(default_factory=list)
     joint: list[str] = Field(default_factory=list)
     balanced: bool = False
+    calibrate: bool = False
     avoid_matches: bool = False
     holdout: int = Field(default=0, ge=0, le=50)
     min_leaf: int | None = Field(default=None, ge=1, le=100_000)
@@ -50,6 +51,8 @@ class Options(BaseModel):
             raise ValueError("整行重合过滤仅适用于本地轻量方法")
         if self.balanced and self.method != "cart":
             raise ValueError("均衡抽样仅适用于 CART")
+        if self.calibrate and (self.method != "cart" or self.joint):
+            raise ValueError("题对校准仅适用于未设置人工联动的 CART")
         if self.method == "ctgan" and (self.batch_size % 2 or self.batch_size % self.pac):
             raise ValueError("批次大小必须为偶数，且能被 PAC 整除")
         if self.method == "tabpfn-v2" and self.context_rows > 1000:
@@ -77,6 +80,8 @@ def select_columns(data, options):
         raise ValueError("反向题必须属于所选量表且不能重复")
     if len(train) < 2:
         raise ValueError("合成至少需要两行数据")
+    if options.calibrate and (options.n_samples < 2 or train.nunique(dropna=False).gt(1).sum() < 2):
+        raise ValueError("题对校准至少需要生成两行数据并保留两列有变化的回答")
     if options.joint:
         group = set(options.joint)
         if options.method != "cart" or len(group) < 2 or len(group) != len(options.joint):
@@ -95,7 +100,12 @@ def select_columns(data, options):
 def _sample(train, cats, opts, allow_remote):
     size, seed = opts.n_samples, opts.seed
     if opts.method == "cart":
-        return sampling.cart(train, cats, size, seed, opts.min_leaf, opts.joint, opts.balanced)
+        sample = sampling.cart(train, cats, size, seed, opts.min_leaf, opts.joint, opts.balanced)
+        if opts.calibrate:
+            from .calibration import calibrate_pairs
+
+            return calibrate_pairs(train, sample, cats, seed)
+        return sample
     if opts.method == "chow-liu":
         return sampling.chow_liu(train, cats, size, seed)
     if opts.method == "copula":
@@ -202,6 +212,11 @@ def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False)
         )
     if options.balanced:
         report["warnings"].append("均衡抽样使叶内各记录被抽取次数尽量接近，也会保留更多稀有答案。")
+    if options.calibrate:
+        report["warnings"].append(
+            "实验性题对校准已启用。交换可能改变多题关系和跳题逻辑，"
+            "也可能保留训练集的偶然关联。请用留出数据复核，不能据此保证匿名。"
+        )
     if report["matched_rows"]:
         report["warnings"].append(
             f"有 {report['matched_rows']:,} 行与训练记录完全相同，分享前请检查重识别风险。"

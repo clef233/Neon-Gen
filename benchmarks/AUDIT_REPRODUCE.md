@@ -22,11 +22,12 @@ python -m benchmarks.generalization --public "$WORK" --output "$WORK/audit-surve
 
 ```bash
 BASE=fa79e2b57d100a432c8c158efadffb9fb0630160
-git diff --exit-code "$BASE" -- neongen
+AUDIT=d2c8dd93cb1c194e771a930cd44b9e1acf96becd
+git diff --exit-code "$BASE" "$AUDIT" -- neongen
 mkdir "$WORK/frozen"
 git archive "$BASE" neongen benchmarks/__init__.py benchmarks/survey.py benchmarks/cgss.py \
   | tar -x -C "$WORK/frozen"
-cp benchmarks/generalization.py "$WORK/frozen/benchmarks/"
+git show "$AUDIT:benchmarks/generalization.py" > "$WORK/frozen/benchmarks/generalization.py"
 (cd "$WORK/frozen" && PYTHONPATH= python -m benchmarks.generalization \
     --public "$WORK" --output "$WORK/repeated")
 cmp "$WORK/audit-surveys/runs.csv" "$WORK/repeated/runs.csv"

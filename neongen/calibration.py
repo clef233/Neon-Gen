@@ -1,0 +1,168 @@
+"""Training-only pair calibration by exchanges within each generated column.
+
+No predictor targets or field names are used to choose pairs. The procedure
+preserves the candidate's marginal values, not necessarily the source marginals.
+See benchmarks/CALIBRATION_PLAN.md for the evaluation protocol.
+"""
+
+import numpy as np
+import pandas as pd
+
+from .schema import bin_numbers
+
+_SWEEPS = 8
+_MAX_LEVELS = 64
+_BATCH_CELLS = 524288
+
+
+def _encode(train, sample, categories):
+    """Use disjoint level ranges for all columns and separate, exact codes for row checks."""
+    n, d = train.shape
+    exact = np.empty((n + len(sample), d), dtype=np.int32)
+    codes = np.empty_like(exact)
+    offsets = [0]
+    for i, name in enumerate(train):
+        source = train[name]
+        combined = pd.concat([source, sample[name]], ignore_index=True)
+        # CART draws observed values. Prefix codes, bins and frequencies depend only on train.
+        values, labels = pd.factorize(combined, use_na_sentinel=False)
+        exact[:, i] = values
+        if name not in categories and source.nunique() > 10:
+            values = pd.factorize(bin_numbers(combined, source, bins=10))[0]
+        elif len(labels) > _MAX_LEVELS:
+            counts = np.bincount(values[:n], minlength=len(labels))
+            counts[pd.isna(labels)] = n + 1  # Keep missing separate even when rare.
+            keep = np.argsort(-counts, kind="stable")[: _MAX_LEVELS - 1]
+            group = np.full(len(labels), _MAX_LEVELS - 1)
+            group[keep] = np.arange(len(keep))
+            values = group[values]
+        codes[:, i] = offsets[-1] + values
+        offsets.append(offsets[-1] + int(values[:n].max()) + 1)
+    return codes, exact, np.asarray(offsets)
+
+
+def _keys(rows):
+    """Fixed-length byte strings of integer codes, with no rounding or hash collisions."""
+    width = rows.shape[1] * rows.dtype.itemsize
+    return np.ascontiguousarray(rows).view(np.dtype((np.void, width))).ravel()
+
+
+def _seen(rows, known):
+    keys = _keys(rows)
+    positions = np.searchsorted(known, keys)
+    return known[np.minimum(positions, len(known) - 1)] == keys
+
+
+def _counts(data, col, others, offsets):
+    """Stack the contingency tables for one column against all others."""
+    width = offsets[-1]
+    size = (offsets[col + 1] - offsets[col]) * width
+    counts = np.zeros(size, dtype=np.int64)
+    chunk = max(1, _BATCH_CELLS // len(others))
+    for start in range(0, len(data), chunk):
+        block = data[start : start + chunk]
+        indices = (block[:, col, None] - offsets[col]) * width + block[:, others]
+        counts += np.bincount(indices.ravel(), minlength=size)
+    return counts
+
+
+def _target(observed, margins, offsets, col, n, m):
+    """Shrink sparse pair tables towards independent marginals, scaled to m outputs."""
+    widths = np.diff(offsets)
+    df = (widths[col] - 1) * np.repeat(widths - 1, widths)
+    weight = df / (n + df)
+    counts = margins[offsets[col] : offsets[col + 1]]
+    independent = counts[:, None] * margins[None, :] / n
+    actual = observed.reshape(len(counts), -1)
+    target = ((1 - weight) * actual + weight * independent) * (m / n)
+    # Square-root distance with half a count of smoothing for each cell.
+    return np.sqrt(target.ravel() + 0.5)
+
+
+def _exchange(syn, raw, positions, known, column, target, observed, current, left, right):
+    """Apply a disjoint set of swaps only if their combined loss decreases."""
+    col, others, offsets = column
+    width = offsets[-1]
+    a, b = syn[left][:, others], syn[right][:, others]
+    u, v = (
+        (syn[left, col, None] - offsets[col]) * width,
+        (syn[right, col, None] - offsets[col]) * width,
+    )
+    before = np.hstack((u + a, v + b))
+    after = np.hstack((v + a, u + b))
+    same = np.tile(a == b, 2)
+    # Avoid introducing any previously unseen *binned pair* in a changed cell.
+    valid = np.all((observed[after] > 0) | same, axis=1)
+    # At fixed totals, decreasing squared root-distance is equivalent to increasing
+    # the dot product of square roots. Estimate gains for single proposals first.
+    root = np.sqrt(current + 0.5)
+    add = target * (np.sqrt(current + 1.5) - root)
+    take = target * (np.sqrt(np.maximum(0, current - 0.5)) - root)
+    gains = ((add[after] + take[before]) * ~same).sum(axis=1)
+    keep = np.flatnonzero(valid & (gains > 1e-10))
+    if not len(keep):
+        return
+    # Veto a swap creating any exact training row, including a duplicate. Existing
+    # overlaps in the initial sample are a separate diagnostic and may remain.
+    lrow, rrow = left[keep], right[keep]
+    x, y = raw[lrow], raw[rrow]
+    x[:, col], y[:, col] = raw[rrow, col], raw[lrow, col]
+    keep = keep[~(_seen(x, known) | _seen(y, known))]
+    # Different row pairs may change the same cell. Re-evaluate the whole batch
+    # and halve it if necessary; row pairs were shuffled before this step.
+    while len(keep):
+        change = np.bincount(after[keep].ravel(), minlength=len(current))
+        change -= np.bincount(before[keep].ravel(), minlength=len(current))
+        gain = np.sum(target * (np.sqrt(current + change + 0.5) - root))
+        if gain > 1e-9:
+            current += change
+            lrow, rrow = left[keep], right[keep]
+            for table in (syn, raw, positions):
+                table[lrow, col], table[rrow, col] = table[rrow, col], table[lrow, col]
+            return
+        keep = keep[: len(keep) // 2]
+
+
+def calibrate_pairs(train, sample, categories, seed):
+    """Rearrange a CART sample without changing the values available in any column."""
+    n, d = train.shape
+    m = len(sample)
+    if d < 2 or m < 2:
+        return sample.copy()
+    codes, exact, offsets = _encode(train, sample, categories)
+    source, syn, raw = codes[:n], codes[n:], exact[n:]
+    known = np.unique(_keys(exact[:n]))
+    margins = np.bincount(source.ravel(), minlength=offsets[-1]).astype(float)
+    positions = np.tile(np.arange(m, dtype=np.int32)[:, None], (1, d))
+    rng = np.random.default_rng([seed, 81])
+    batch = max(1, _BATCH_CELLS // d)
+    for _ in range(_SWEEPS):
+        for col in rng.permutation(d):
+            if offsets[col + 1] - offsets[col] < 2:
+                continue
+            left, right = rng.permutation(m)[: 2 * (m // 2)].reshape(2, -1)
+            distinct = syn[left, col] != syn[right, col]
+            left, right = left[distinct], right[distinct]
+            if not len(left):
+                continue
+            column = (col, np.delete(np.arange(d), col), offsets)
+            observed = _counts(source, *column)
+            current = _counts(syn, *column)
+            target = _target(observed, margins, offsets, col, n, m)
+            for start in range(0, len(left), batch):
+                chunk = slice(start, start + batch)
+                _exchange(
+                    syn,
+                    raw,
+                    positions,
+                    known,
+                    column,
+                    target,
+                    observed,
+                    current,
+                    left[chunk],
+                    right[chunk],
+                )
+    return pd.DataFrame(
+        {c: sample[c].iloc[positions[:, i]].reset_index(drop=True) for i, c in enumerate(sample)}
+    )
