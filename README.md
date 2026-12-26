@@ -124,6 +124,8 @@ python -m benchmarks.scorecard --focus validation --output neongen-results.html
 
 要在独立问卷上验证模型，可以按[自有数据复评说明](benchmarks/research/TRANSFER.md)按人、家庭或学校整组留出。提供两种本地流程，分别检查预测与低频值、回归斜率。报告可切换原列序与随机列序，不读取其他实验分数。重跑公开数据的命令见[补充实验复现步骤](benchmarks/research/SUPPLEMENT.md)。
 
+如果由另一方保管测试集，可以[先固定所有提交，再用独立表评分](benchmarks/HOLDOUT.md)。`python -m benchmarks.holdout` 不调用生成器。它先核对训练表、全部合成表、评分设置和代码版本，然后才打开留出表。可用同一套指标比较其他工具生成的文件。校验值需要在揭示成绩前独立保管，不能证明提交者此前没见过测试数据。
+
 ## 开发和测试
 
 ```bash
