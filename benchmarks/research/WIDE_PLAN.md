@@ -31,3 +31,7 @@
 - 使用原版 SDNist `Dataset`、`KMarginal` 与 `unique_exact_matches`。按上游流程读第一项稳定字段，使用官方默认的 200 次列对抽取。报告有效列数、唯一匹配与分布分。单列非空单例值的再现率另行列出。不向外部提交，未提供差分隐私保证。
 - 分表、分种子保留成绩。以三次均值、配对变化和计算时间解释，不能根据最好一次排序。上游 5 份[示例报告](https://github.com/usnistgov/SDNist/tree/v2.5.0/sample-reports/sbo_excerpt_reports)的有效列数为 118 至 130，且有不同隐私假设。只用作背景。不能从这些文件推出全模型排行榜。
 - 只做一个新任务的外部检查，不据此重新命名开发胜者。若执行受内存、时长或校验问题影响，记录原因、未完成项和重试情况。
+
+### 评分前的可复现性补充
+
+生成任务已开始，尚未对 SBO 候选表评分。发现上游 [get_stable_features](https://github.com/usnistgov/SDNist/blob/f048b1c2ca3815239982ac181ec8cd01840fc351/sdnist/report/dataset/__init__.py#L89-L102) 会将配置项转为集合后再转回列表。在相同 Python 环境中，`PYTHONHASHSEED=0` 与 `1` 取得的首项不同。使用 `PYTHONHASHSEED=1` 与上游环境的 Python 3.12，检查实际首项为配置文件第一个字段 `SECTOR`，按原计划报告主分。另列 `FIPST` 的同一指标，作为另一种首项的敏感性检查，不按较高者选取。保留默认列对抽样与原始浮点分。主要外部指标仍为跨州留出全部列对的 TV。
