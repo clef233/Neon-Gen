@@ -107,11 +107,11 @@ def _partition(path, model, study, repeat):
     return tables
 
 
-def progress(root, reference, targets):
-    """Read-only integrity check. Do not rank the subset of completed jobs."""
+def _scan(root, reference, targets):
+    """Validate completed partitions. Do not rank a subset of jobs."""
     if not root.is_dir():
         raise ValueError("No experiment directory")
-    report = {}
+    report, absent = {}, []
     for model in MODELS:
         counts = dict.fromkeys(("complete", "missing_outcomes", "pending", "failed", "absent"), 0)
         runs, tasks = [], []
@@ -120,7 +120,8 @@ def progress(root, reference, targets):
             path = directory / f"split-{repeat:02d}"
             pending = directory / f"pending-{repeat:02d}"
             if pending.exists():
-                if path.exists():
+                # A worker may have atomically renamed its directory between checks.
+                if path.exists() and pending.exists():
                     raise ValueError("A partition cannot be both pending and complete")
                 counts["failed" if (pending / "failure.json").exists() else "pending"] += 1
             elif path.exists():
@@ -130,6 +131,7 @@ def progress(root, reference, targets):
                 counts["complete" if scores.status.eq("ok").all() else "missing_outcomes"] += 1
             else:
                 counts["absent"] += 1
+                absent.append((model, study, repeat))
         if runs:
             combined = pd.concat(runs, ignore_index=True)
             keys = ["study", "split_seed"]
@@ -139,7 +141,25 @@ def progress(root, reference, targets):
             before, expected = (t.merge(done, on=keys, how="inner") for t in (reference, targets))
             _validate(combined, pd.concat(tasks, ignore_index=True), before, expected, (model,))
         report[model] = counts
-    return report
+    return report, absent
+
+
+def progress(root, reference, targets):
+    """Read-only integrity check for a running experiment."""
+    return _scan(root, reference, targets)[0]
+
+
+def remaining(root, reference, targets):
+    """Plan an interrupted run only after stopped workers have been accounted for."""
+    report, absent = _scan(root, reference, targets)
+    if any(row["pending"] or row["failed"] for row in report.values()):
+        raise ValueError(
+            "Pending or failed partitions exist. Stop workers and preserve interrupted "
+            "directories separately before requesting the remaining list."
+        )
+    # A completed partition with unscorable outcomes stays in the archive.
+    # Never quietly give it another attempt.
+    return absent
 
 
 def assemble(root, reference, targets):
@@ -216,12 +236,23 @@ def main():
         type=Path,
         help="Check completed partitions without exporting scores or selecting runs",
     )
+    parser.add_argument(
+        "--remaining",
+        action="store_true",
+        help="With --progress on a stopped run, print absent model, study and repeat as TSV",
+    )
     parser.add_argument("--input", type=Path, help="Root of the per-model job results")
     parser.add_argument("--output", type=Path, help="New directory for verified archives")
     args = parser.parse_args()
+    if args.remaining and args.progress is None:
+        parser.error("--remaining requires --progress")
     if args.progress:
         if args.input or args.output:
-            parser.error("Use --progress alone")
+            parser.error("Cannot assemble records in --progress mode")
+        if args.remaining:
+            for job in remaining(args.progress, *references()):
+                print(*job, sep="\t")
+            return
         for model, counts in progress(args.progress, *references()).items():
             print(model, counts)
         return

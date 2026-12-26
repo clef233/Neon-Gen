@@ -86,6 +86,21 @@ python -m benchmarks.research.pfn_results --input "$WORK/pfn-out" --output "$WOR
 
 每版 12 份调查，各 10 个分区。每个分区含两种列序、原样和校准两种评分。可以在运行命令追加 `--study CES11 --repeat 1 2` 等，按互不重叠的分区分批执行。已存在的分区会拒绝写入。处理中的文件不参与合并。缺分、失败与重试必须保留，不能按阶段性结果删改任务。进度校验在完整仓库中运行，需原验证统计，生成器完全不读这些记录。
 
+**中断后继续计算。** 先确认原来的计算进程已经停止。用 `--progress` 只读检查，查明未完成或失败原因。将意外中断留下的 `pending-*` 目录连同日志按原路径另存至输出目录以外，记录原因，不要覆盖原证据。下面的命令在完整仓库里校验每份已完成的记录，只列出预定设计中尚无目录的任务。检查发现未处理的临时目录、失败目录或损坏的结果时，不会给出任务清单。已完成但缺分的任务会保留原分数，不重新抽取。输出为制表符分隔的模型名、调查代号和序号。需要沿用同一批输入、代码、权重和环境。
+
+```bash
+set -eu
+python -m benchmarks.research.pfn_results --progress "$WORK/pfn-out" \
+  --remaining > "$WORK/remaining.tsv"
+while IFS=$'\t' read -r model study repeat; do
+  (cd "$WORK/pfn" && "$PFN" -B -m benchmarks.research.pfn \
+    --public "$WORK/pfn-data" --cache "$CACHE" --model "$model" \
+    --study "$study" --repeat "$repeat" --output "$WORK/pfn-out")
+done < "$WORK/remaining.tsv"
+```
+
+只在停止原任务后使用这份清单，避免重复调度。清单不会移动、修复、替换或提交任何结果。计算结束后仍须按前面的命令核验并合并全部分区。
+
 ## 4. 双父节点、低频处理和回归系数
 
 ```bash
