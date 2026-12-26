@@ -1,4 +1,4 @@
-"""Train-only variants in TRANSFER_PLAN.md. No study IDs, prediction targets or scores."""
+"""Training-only variants. No study IDs, prediction targets or scores."""
 
 import sys
 import time
@@ -14,6 +14,7 @@ from .worker import _audit, serve
 ONE = "tree-adaptive"
 TWO = "two-parent"
 VARIANTS = ("balanced-guarded", ONE, TWO)
+COEFFICIENT_VARIANTS = ("bootstrap", "shuffle", "cart", "balanced", "screened", *VARIANTS)
 MIN_COUNT = 5
 
 
@@ -135,9 +136,20 @@ def two_parent(train, categories, seed):
 
 
 def draw(frame, categories, seed, methods):
-    if tuple(methods) != VARIANTS:
+    if tuple(methods) == COEFFICIENT_VARIANTS:
+        start = time.perf_counter()
+        rows = np.random.default_rng(seed).integers(len(frame), size=len(frame))
+        yield "bootstrap", frame.iloc[rows].reset_index(drop=True), time.perf_counter() - start
+        start = time.perf_counter()
+        screened = sampling.cart(frame, categories, len(frame), seed, balanced=True, screened=True)
+        yield "screened", screened, time.perf_counter() - start
+        yield from generate(
+            frame, categories, seed, ("cart", "shuffle", "balanced", *VARIANTS[:-1])
+        )
+    elif tuple(methods) == VARIANTS:
+        yield from generate(frame, categories, seed, VARIANTS[:-1])
+    else:
         raise ValueError("Expected all comparison models in fixed order")
-    yield from generate(frame, categories, seed, VARIANTS[:-1])
     start = time.perf_counter()
     sample = two_parent(frame, categories, seed)
     yield TWO, sample, time.perf_counter() - start
@@ -145,4 +157,4 @@ def draw(frame, categories, seed, methods):
 
 if __name__ == "__main__":
     sys.addaudithook(_audit)
-    serve(VARIANTS, draw)
+    serve(COEFFICIENT_VARIANTS, draw)
