@@ -1,0 +1,120 @@
+{
+  "CES11": {
+    "package": "carData",
+    "rows": 2231,
+    "columns": 9,
+    "sha256": "42cab9306f829925f058cb5c19d7605583d47dc59bcc65852bce909c604d8bad",
+    "group": "id",
+    "exclude": [
+      "population",
+      "weight"
+    ]
+  },
+  "ESS9GB": {
+    "package": "stevedata",
+    "rows": 1905,
+    "columns": 19,
+    "sha256": "8663d7e33c6e2c3e2a5eef8515f6e08cf1d48a9be4def3537fce2dd65a21f2d8",
+    "group": "idno",
+    "exclude": [
+      "name",
+      "essround",
+      "edition",
+      "cntry",
+      "stintrvw",
+      "endintrvw",
+      "immigsent"
+    ]
+  },
+  "anes_prochoice": {
+    "package": "stevedata",
+    "rows": 5914,
+    "columns": 14,
+    "sha256": "0dd2b0a52c19d480ec085340b9fb2f22ec1c14007bd9cf7d7d8b6859fca88357",
+    "group": "caseid",
+    "exclude": [
+      "version",
+      "addchoice",
+      "lchoice"
+    ]
+  },
+  "yrbss": {
+    "package": "openintro",
+    "rows": 13583,
+    "columns": 13,
+    "sha256": "35a423b60beda0697f7c9f572676ef00bbdc2647c4a3fe93f39c9fcec5b3a8d2",
+    "group": null,
+    "exclude": []
+  },
+  "VietNamH": {
+    "package": "Ecdat",
+    "rows": 5999,
+    "columns": 11,
+    "sha256": "363f2d187d829fb2b975cd4547b6a1056dfd65bbfa66db26a948ac2fd8141835",
+    "group": "commune",
+    "exclude": []
+  },
+  "Benefits": {
+    "package": "Ecdat",
+    "rows": 4877,
+    "columns": 18,
+    "sha256": "88889d1e80089714bcfff15c73d54ef781046f47ffd371118d2ca341a7fe9fce",
+    "group": null,
+    "exclude": []
+  },
+  "smoking": {
+    "package": "openintro",
+    "rows": 1691,
+    "columns": 12,
+    "sha256": "c58f2cb7064ca095cc169d65a9f69303bbb8eb9ee5fc4097788283b9f4e04e81",
+    "group": null,
+    "exclude": []
+  },
+  "HMDA": {
+    "package": "AER",
+    "rows": 2380,
+    "columns": 14,
+    "sha256": "d142067a4bad8835339f562f57dd2b402e9a5ba7f3b77238d72f0f4efa6fee54",
+    "group": null,
+    "exclude": []
+  },
+  "pew_energy_2018": {
+    "package": "openintro",
+    "rows": 2541,
+    "columns": 6,
+    "sha256": "4dd4863cb7f295e13399f5afffd8e5d76ece50a277b292019066fbab0371074d",
+    "group": null,
+    "exclude": []
+  },
+  "mm_nhis": {
+    "package": "stevedata",
+    "rows": 18790,
+    "columns": 10,
+    "sha256": "1ce036e4294d46ed31f75645c6b0945550604fe4ea36fb86141f8c4fac8fe080",
+    "group": null,
+    "exclude": [
+      "perweight"
+    ]
+  },
+  "MathPlacement": {
+    "package": "Stat2Data",
+    "rows": 2696,
+    "columns": 16,
+    "sha256": "856fd5fa2afcfde2ae3ab4dd7277aa0f0350057d4c3d219bcb23ffc79cdafe70",
+    "group": "Student",
+    "exclude": [
+      "RecTaken",
+      "TooHigh",
+      "TooLow",
+      "CourseSuccess"
+    ]
+  },
+  "stackoverflow": {
+    "package": "modeldata",
+    "rows": 5594,
+    "columns": 21,
+    "sha256": "e26c3fb90766b403f64ba96b65bdf7960dc934e350b518090dc35deb240df143",
+    "group": null,
+    "exclude": []
+  }
+}
