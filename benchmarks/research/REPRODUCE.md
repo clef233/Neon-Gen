@@ -99,3 +99,7 @@ python -m benchmarks.research.history --archive "$WORK/crc_acs_data.zip" --outpu
 ```
 
 最后一步将日期补到[已复评的历史文件](../audit/crc.csv)上，计算每个未指定联动方法独立插入两个参照集合的位置。要重新打分历史文件，请另按复核说明运行 `benchmarks.crc_compare`。
+
+## 检查 TabPFN 3.5 进度
+
+此节是启动后补充的工具说明。可在当前分支用 `python -m benchmarks.research.pfn_results --progress /path/to/output` 只读检查已经完成的分区。每版共 120 个分区。报告按模型分别计数，区分完整、已保存但缺题目损失、处理中、失败及尚无文件。正在运行时以重命名后的完整目录为准，不能仅凭临时目录断定任务仍存活。命令会比对冻结划分、目标清单、真实对照和两种列序，核查校准前后单例率及逐题均值。不打印阶段性排行，不重跑或覆盖、不改变正式合并要求。

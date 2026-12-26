@@ -40,8 +40,13 @@ def _same_keys(left, right, keys):
 
 def validate(runs, tasks, reference, targets):
     """Match to each exact frozen split, column order, reference and prediction target."""
+    _validate(runs, tasks, reference, targets, MODELS)
+
+
+def _validate(runs, tasks, reference, targets, models):
+    conditions = {label for model in models for label in names(model)}
     for table, before in ((runs, reference), (tasks, targets)):
-        if list(table) != list(before) or set(table.method) != set(CONDITIONS):
+        if list(table) != list(before) or set(table.method) != conditions:
             raise ValueError("Unexpected models or archive schema")
     if not runs.status.isin(["ok", "incomplete_brier"]).all():
         raise ValueError("Unexpected run status")
@@ -57,7 +62,7 @@ def validate(runs, tasks, reference, targets):
         raise ValueError("Invalid prediction loss")
     controls = [*CONTROLS, "natural_rare"]
     template = reference.set_index(SPLIT).sort_index()
-    for method in CONDITIONS:
+    for method in conditions:
         frame = runs[runs.method == method]
         detail = tasks[tasks.method == method]
         _same_keys(frame, reference, SPLIT)
@@ -78,7 +83,7 @@ def validate(runs, tasks, reference, targets):
     ):
         raise ValueError("Incomplete or mismatched target scores")
     # Pair calibration only swaps values between rows. It cannot add or erase singletons.
-    for name in MODELS:
+    for name in models:
         raw, adjusted = [runs[runs.method == m].set_index(SPLIT).sort_index() for m in names(name)]
         if (
             not raw.rare_overlap.equals(adjusted.rare_overlap)
@@ -86,6 +91,55 @@ def validate(runs, tasks, reference, targets):
             or (adjusted.train_match > raw.train_match).any()
         ):
             raise ValueError("Inconsistent paired calibration results")
+
+
+def _partition(path, model, study, repeat):
+    tables = []
+    for kind in ("runs", "tasks"):
+        rows = pd.read_csv(path / (kind + ".csv"))
+        if (
+            set(rows.method) != set(names(model))
+            or not rows.split_seed.eq(7100 + repeat).all()
+            or not rows.study.eq(study).all()
+        ):
+            raise ValueError("Results stored in the wrong partition")
+        tables.append(rows)
+    return tables
+
+
+def progress(root, reference, targets):
+    """Read-only integrity check. Do not rank the subset of completed jobs."""
+    if not root.is_dir():
+        raise ValueError("No experiment directory")
+    report = {}
+    for model in MODELS:
+        counts = dict.fromkeys(("complete", "missing_outcomes", "pending", "failed", "absent"), 0)
+        runs, tasks = [], []
+        for study, repeat in product(SOURCES, range(1, 11)):
+            directory = root / model / study
+            path = directory / f"split-{repeat:02d}"
+            pending = directory / f"pending-{repeat:02d}"
+            if pending.exists():
+                if path.exists():
+                    raise ValueError("A partition cannot be both pending and complete")
+                counts["failed" if (pending / "failure.json").exists() else "pending"] += 1
+            elif path.exists():
+                scores, outcomes = _partition(path, model, study, repeat)
+                runs.append(scores)
+                tasks.append(outcomes)
+                counts["complete" if scores.status.eq("ok").all() else "missing_outcomes"] += 1
+            else:
+                counts["absent"] += 1
+        if runs:
+            combined = pd.concat(runs, ignore_index=True)
+            keys = ["study", "split_seed"]
+            done = combined[keys].drop_duplicates()
+            # Select both orders and all targets by study and seed, independently
+            # of any per-outcome information present in the submitted files.
+            before, expected = (t.merge(done, on=keys, how="inner") for t in (reference, targets))
+            _validate(combined, pd.concat(tasks, ignore_index=True), before, expected, (model,))
+        report[model] = counts
+    return report
 
 
 def assemble(root, reference, targets):
@@ -96,15 +150,9 @@ def assemble(root, reference, targets):
         if (directory / f"pending-{repeat:02d}").exists():
             raise ValueError("Failed or unfinished split")
         path = directory / f"split-{repeat:02d}"
-        for kind, tables in (("runs", scores), ("tasks", outcomes)):
-            rows = pd.read_csv(path / (kind + ".csv"))
-            if (
-                set(rows.method) != set(names(model))
-                or not rows.split_seed.eq(7100 + repeat).all()
-                or not rows.study.eq(study).all()
-            ):
-                raise ValueError("Results stored in the wrong partition")
-            tables.append(rows)
+        s, t = _partition(path, model, study, repeat)
+        scores.append(s)
+        outcomes.append(t)
     runs, tasks = [pd.concat(frames, ignore_index=True) for frames in (scores, outcomes)]
     validate(runs, tasks, reference, targets)
     return runs, tasks
@@ -145,9 +193,20 @@ def compare(runs, reference, order="original"):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--progress",
+        type=Path,
+        help="Check completed partitions without exporting scores or selecting runs",
+    )
     parser.add_argument("--input", type=Path, help="Root of the per-model job results")
     parser.add_argument("--output", type=Path, help="New directory for verified archives")
     args = parser.parse_args()
+    if args.progress:
+        if args.input or args.output:
+            parser.error("Use --progress alone")
+        for model, counts in progress(args.progress, *references()).items():
+            print(model, counts)
+        return
     if bool(args.input) != bool(args.output):
         parser.error("Supply both --input and --output to assemble a fresh archive")
     if args.input:
