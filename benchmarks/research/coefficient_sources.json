@@ -1,0 +1,62 @@
+{
+  "HealthInsurance": {
+    "path": "AER/HealthInsurance",
+    "rows": 8802,
+    "columns": 11,
+    "sha256": "04b0608b161da60a3421690f76e7ed8067b21700760717788fba6a4ac288ccbc",
+    "group": null,
+    "exclude": []
+  },
+  "HI": {
+    "path": "Ecdat/HI",
+    "rows": 22272,
+    "columns": 13,
+    "sha256": "a87562a8482c2366a91f02c9f2a87e75b711abd1182681ed812f4343a0151983",
+    "group": null,
+    "exclude": [
+      "wght"
+    ]
+  },
+  "Hsb82": {
+    "path": "mlmRev/Hsb82",
+    "rows": 7185,
+    "columns": 8,
+    "sha256": "d820cf853af77e3163ffb828361defb25ac005f0074703c61fd35cad5cbd6b37",
+    "group": "school",
+    "exclude": [
+      "meanses",
+      "cses"
+    ]
+  },
+  "SLID": {
+    "path": "carData/SLID",
+    "rows": 7425,
+    "columns": 5,
+    "sha256": "7081ea37b8bc867992e95ff23e98e5e3cd6f7f3d1855374d4af5d27826fe4de0",
+    "group": null,
+    "exclude": []
+  },
+  "GSSvocab": {
+    "path": "carData/GSSvocab",
+    "rows": 28867,
+    "columns": 8,
+    "sha256": "5f3df1ca8b0a6c81f78108c99fa3a43b8467ff5b6a78766f5da9d3fe421e9566",
+    "group": null,
+    "exclude": [
+      "ageGroup",
+      "educGroup"
+    ]
+  },
+  "TV16": {
+    "path": "stevedata/TV16",
+    "rows": 64600,
+    "columns": 21,
+    "sha256": "48fa8f7082177787c664731a1dfd6b50f0c29daadef2ba4baa71b30e8b6e2349",
+    "group": "uid",
+    "exclude": [
+      "lrelig",
+      "lcograc",
+      "lemprac"
+    ]
+  }
+}
