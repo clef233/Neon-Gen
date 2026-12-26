@@ -1,0 +1,43 @@
+crc_id,library,algorithm,privacy,epsilon,rows,columns,dropped,stable,kmarginal,unique_matches,unique_target,submitted,team,variant
+434816825fd1677cd20097cbcb59bbe6870a7b0d,subsample,subsample_40pcnt,sdc,,10901,24,,PUMA,925.932126507,10860,27159,2023-05-20,CRC,
+b94c4b32517af857b3ece2463c49ddf5b8ce35cc,UTDallas-AIFairness,smote,non_dp,,27253,24,,PUMA,925.579937604,4515,27159,2023-09-05,UT Dallas DSPL,target marital race
+a6c69a473817219f3d8185eb889d46e9b0b01d74,UTDallas-AIFairness,smote,non_dp,,27253,24,,PUMA,923.893065259,4645,27159,2023-09-05,UT Dallas DSPL,target race
+583b01386728a111f87fd1ef4d8df8c485eb5789,MostlyAI SD,MostlyAI SD,non_dp,,27253,23,INDP,PUMA,922.137330129,9,27159,2023-03-31,MOSTLY AI,national2019
+e18eafc8475127d6cbe8e3291fb8226032de948b,aindo-synth,aindo-synth,non_dp,,27253,23,INDP,PUMA,918.160326446,10,27159,2023-10-10,Aindo,default
+f5107274829e7ecd88e11b85fe13d732016bbf94,MostlyAI SD,MostlyAI SD,non_dp,,27253,22,INDP PINCP,PUMA,917.244409964,5,27155,2023-03-10,MOSTLY AI,national2019_synthetic_s1
+abd45fc10d9f20f86125c1125a39a9ea391d6349,UTDallas-AIFairness,smote,non_dp,,27253,24,,PUMA,916.66116752,4219,27159,2023-09-05,UT Dallas DSPL,target marital
+4ef4811cf2a7727a08bb621a2450cbe47e352071,Anonos Data Embassy SDK,Anonos Data Embassy SDK,non_dp,,27253,24,,PUMA,894.77301625,5,27159,2023-07-17,Anonos,national2019-synthetic
+ee9d4d9ca45a8ab80fce6d854def382689adc003,LostInTheNoise,MWEM+PGM,dp,1,27236,24,,PUMA,827.764014772,0,27159,2023-03-09,LostInTheNoise,LostInTheNoise_National_MWEM_PGM_Eps_1_All_Features
+833046261dd0a19fbcd32b34f537bbb698da3137,ydata-sdk,YData Fabric Synthesizers,non_dp,,12623,24,,PUMA,814.186339573,453,27159,2023-07-07,YData,National_sex2_drem2.0
+3eacd0e977faaac06188dc7eb1cf681a0867fdb9,ydata-sdk,YData Fabric Synthesizers,non_dp,,11756,24,,PUMA,803.656878649,480,27159,2023-07-07,YData,National_sex1_drem2.0
+2aba4a66ffbae44c4dcf2af2f7161305f4a1c8e1,Genetic SD,Genetic SD,dp,10,27253,24,,PUMA,764.086747385,0,27159,2023-04-16,DataEvolution,sync_national2019_10
+65a1e373caf4e80379d40560924e5756b57cda23,subsample,subsample_5pcnt,sdc,,1363,24,,PUMA,758.676015116,1354,27159,2023-06-16,CRC,
+07fd46b537902a3c01a20e775639a8113257e80f,Genetic SD,Genetic SD,dp,10,27253,24,,PUMA,716.590652746,0,27159,2023-03-10,DataEvolution,genetic_sd_national
+2205aa483ba9174a6dffc4bbf6872d23046f8212,smartnoise-synth,aim,dp,10,27253,24,,PUMA,710.341204776,0,27159,2023-09-05,CRC,preprocessor-epsilon: 3.0
+ec3a4517ad57e5005b056455675e08ca05cd80aa,smartnoise-synth,aim,dp,5,27253,24,,PUMA,705.598498856,0,27159,2023-09-05,CRC,preprocessor-epsilon: 1.5
+5a6fbe6d4e87509ec3e9f3709556539ecc788e33,synthcity,arf,non_dp,,27253,24,,PUMA,691.954281713,4,27159,2025-02-13,CRC,target column
+e4518ecaf494abf868953c73937b0c7c7c687fc3,synthcity,bayesian_network,non_dp,,27253,24,,PUMA,690.624044146,405,27159,2023-05-20,CRC,target column
+573752c5816fe95ec52856d900fad605df144cbe,sdv,ctgan,non_dp,,27253,24,,PUMA,684.660600153,0,27159,2023-04-28,CBS-NL,epochs=1000
+c90f4014d1e3b67ca4c1932a820edf75364912ea,smartnoise-synth,mst,dp,5,27253,24,,PUMA,672.424938097,0,27159,2023-05-20,CRC,preprocessor-epsilon: 1.5
+42faa7686f69e7468a6db213850ad41924530454,sdv,ctgan,non_dp,,27253,24,,PUMA,669.242056102,0,27159,2023-04-16,CBS-NL,default CTGAN with epochs=500
+4c4f6007fe2f861217de3463588a0e187cbcd841,sdv,tvae,non_dp,,27253,24,,PUMA,668.297024703,0,27159,2023-05-20,CRC,
+1bf69ee3868bb34d680b2ca73a44407cce604e60,smartnoise-synth,aim,dp,1,27253,24,,PUMA,662.763891969,0,27159,2023-09-05,CRC,preprocessor-epsilon: 0.3
+da3040ff9d1265c4d94ef8e679fe6c6185a594c2,Genetic SD,Genetic SD,dp,1,27253,24,,PUMA,659.719806022,0,27159,2023-04-16,DataEvolution,sync_national2019_1
+9377cdabe634c3c099430815b2b635b3e0440d5a,sdv,ctgan,non_dp,,27253,24,,PUMA,642.27863952,0,27159,2023-05-20,CRC,3
+7daae1b39e268e5a10137139d16afb95244aa6ff,sdv,ctgan,non_dp,,27253,24,,PUMA,642.218306024,0,27159,2023-05-20,CRC,2
+f23362b717eaac1bc09858853a4957c15c91453a,sdv,ctgan,non_dp,,27253,24,,PUMA,641.528386692,0,27159,2023-05-20,CRC,5
+5ada539757873bda48164a7896c9da1d0c21bc30,sdv,ctgan,non_dp,,27253,24,,PUMA,641.423093139,0,27159,2023-05-20,CRC,4
+53aa64508e00d84f10e652d3a324e43b7b9704f0,sdv,ctgan,non_dp,,27253,24,,PUMA,640.408881265,0,27159,2023-05-20,CRC,0
+7c7137a2b1085521990c1ded92bff3eb60f9ad6e,sdv,ctgan,non_dp,,27253,24,,PUMA,638.175671707,0,27159,2023-05-20,CRC,1
+d3c2b4848a5760b8731b268d7606d7ad428f9d4a,synthcity,tvae,non_dp,,27253,24,,PUMA,566.001001594,0,27159,2023-05-20,CRC,"n_iter=100, target column"
+e0d69ebec67ad6a13f8a665ee1f10cdd1e7454f0,synthcity,pategan,dp,10,27253,24,,PUMA,544.509223991,0,27159,2023-05-20,CRC,"n_iter=50, target column"
+7f6fd7c92c0e4c1d891eaea30d5cc9291da06c0e,subsample,subsample_1pcnt,sdc,,273,24,,PUMA,541.783588382,273,27159,2023-06-16,CRC,
+da6fce77eea98b5b7a855f8e05d9cb3800b83600,synthcity,pategan,dp,1,27253,24,,PUMA,529.698800973,0,27159,2023-05-20,CRC,"n_iter=50, target column"
+ae683726072017edbae5e8be7b4f8b0d67384b2e,smartnoise-synth,patectgan,dp,5,27253,24,,PUMA,504.627477644,0,27159,2023-05-20,CRC,preprocessor-epsilon: 1.5
+1b9e2be9919bb11d6c8f3ae566b7f35a2b109ea9,synthcity,pategan,dp,1,21802,23,INDP,PUMA,488.947729202,0,27159,2023-03-09,CCAIM,syntheticy-pategan-default
+835305201d5059717bbaef71e4c22d46a34d6db4,ydata-sdk,YData Fabric Synthesizers,non_dp,,769,24,,PUMA,484.065094905,2,27159,2023-07-07,YData,National_sex1_drem1.0
+d3171bf9f0b7e90f81b7433ff9f1cdad6b4bb161,ydata-sdk,YData Fabric Synthesizers,non_dp,,752,24,,PUMA,473.636486976,2,27159,2023-07-07,YData,National_sex2_drem1.0
+e95ec85e7c073da4c01529870379818e9c854919,synthcity,adsgan,non_dp,,27253,24,,PUMA,432.908934564,0,27159,2023-05-20,CRC,"n_iter=10, target column"
+116642c5677412c7cdfdaae3d83475301f6306ac,synthcity,rtvae,non_dp,,27253,24,,PUMA,273.345691064,0,27159,2025-02-13,CRC,"n_iter=100, target column"
+87d9498e671770dae31c84db1705c893846ea3c5,synthcity,adsgan,non_dp,,21802,23,INDP,PUMA,127.690667797,0,27159,2023-03-09,CCAIM,"default, lambda=10"
+6927e157eaf39a2670acfed99c4d39132e0da91d,synthcity,dpgan,dp,1,21802,23,INDP,PUMA,45.2514044189,0,27159,2023-03-09,CCAIM,synthcity-dpgan-default

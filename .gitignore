@@ -93,3 +93,16 @@ benchmark-results.json
 !benchmarks/research/records/development.csv.gz
 !benchmarks/research/records/development_tasks.csv.gz
 !benchmarks/research/records/ranking.csv
+!benchmarks/research/records/validation.csv.gz
+!benchmarks/research/records/validation_tasks.csv.gz
+!benchmarks/research/records/original.csv
+!benchmarks/research/records/original_studies.csv
+!benchmarks/research/records/permuted.csv
+!benchmarks/research/records/permuted_studies.csv
+!benchmarks/research/records/privacy_runs.csv.gz
+!benchmarks/research/records/privacy_tasks.csv.gz
+!benchmarks/research/records/acs.csv
+!benchmarks/research/records/adult.csv
+!benchmarks/research/records/age-stages.csv
+!benchmarks/research/records/history.csv
+!benchmarks/research/records/relative.csv

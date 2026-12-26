@@ -1,0 +1,16 @@
+seed,group,initial,final,persisted,new,resolved
+17,any,1033,990,990,0,43
+17,child_DVET,63,44,44,0,19
+17,infant_EDU,625,595,595,0,30
+17,toddler_DPHY,683,683,683,0,0
+17,toddler_DREM,683,683,683,0,0
+29,any,1019,962,962,0,57
+29,child_DVET,54,28,28,0,26
+29,infant_EDU,626,587,587,0,39
+29,toddler_DPHY,687,687,687,0,0
+29,toddler_DREM,687,687,687,0,0
+43,any,1011,970,970,0,41
+43,child_DVET,48,24,24,0,24
+43,infant_EDU,635,611,611,0,24
+43,toddler_DPHY,684,684,684,0,0
+43,toddler_DREM,684,684,684,0,0

@@ -1,0 +1,10 @@
+dataset,method,seed,rows,train_match,kmarginal,unique_matches,unique_target,age_violations,work_violations,housing_violations
+national,tree-adaptive,17,27253,0,860.460951,0,27159,990,0,0
+national,tree-adaptive,29,27253,0,862.449201,0,27159,962,0,0
+national,tree-adaptive,43,27253,0,862.294596,0,27159,970,0,0
+ma,tree-adaptive,17,7634,0,898.573161,0,7626,268,0,0
+ma,tree-adaptive,29,7634,0,898.934556,0,7626,290,0,0
+ma,tree-adaptive,43,7634,0,899.631459,0,7626,264,0,0
+tx,tree-adaptive,17,9276,0,898.255006,0,9260,375,0,0
+tx,tree-adaptive,29,9276,0,899.543554,0,9260,373,0,0
+tx,tree-adaptive,43,9276,0,897.909433,0,9260,374,0,0

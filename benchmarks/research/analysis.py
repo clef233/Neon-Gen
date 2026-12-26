@@ -49,7 +49,14 @@ def collect(root, *, dev):
         pd.concat([pd.read_csv(root / name / f) for name in names], ignore_index=True)
         for f in ("runs.csv", "tasks.csv")
     ]
+    validate_records(runs, tasks, dev=dev)
+    return runs, tasks
+
+
+def validate_records(runs, tasks, *, dev):
     _check(runs, dev)
+    if not tasks.brier.dropna().between(0, 1).all() or tasks.target.isna().any():
+        raise ValueError("Invalid outcome")
     if tasks.duplicated([*KEY, "target"]).any():
         raise ValueError("Duplicate outcome")
     stats = tasks.groupby(KEY).brier.agg(["mean", "size", "count"])
@@ -65,7 +72,6 @@ def collect(root, *, dev):
     counts = tasks.groupby(["study", "split_seed", "target"]).size()
     if not counts.eq(len(METHODS) * 2).all():
         raise ValueError("Inconsistent target sets")
-    return runs, tasks
 
 
 def select(runs):

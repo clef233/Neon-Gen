@@ -1,0 +1,4 @@
+dataset,method,seed,rows,train_match,shape,trend,quality,cpu_auc
+adult,tree-adaptive,17,32561,0,1,0.987104846,0.993552423,0.90376001
+adult,tree-adaptive,29,32561,0,1,0.986912909,0.993456455,0.903691442
+adult,tree-adaptive,43,32561,0,1,0.986754284,0.993377142,0.90524302

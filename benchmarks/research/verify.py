@@ -1,0 +1,114 @@
+"""Recompute published comparisons from scores alone. No network or microdata."""
+
+import json
+from itertools import product
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy.stats import binomtest
+
+from . import analysis, privacy
+
+RECORDS = Path(__file__).parent / "records"
+
+
+def compare_table(actual, expected):
+    pd.testing.assert_frame_equal(
+        actual.reset_index(drop=True),
+        expected.reset_index(drop=True),
+        check_dtype=False,
+        rtol=0,
+        atol=3e-10,
+    )
+
+
+def sensitivity(delta):
+    """Post-hoc checks on survey means. Never use individual splits as independent units."""
+    d = np.asarray(delta, dtype=float)
+    if not 2 <= len(d) <= 16 or not np.isfinite(d).all():
+        raise ValueError("Expected a small complete series of paired survey means")
+    keep = (d.sum() - d) / (len(d) - 1)
+    signs = np.asarray(list(product((-1, 1), repeat=len(d))))
+    extreme = np.abs(signs @ d) >= abs(d.sum()) - 1e-14
+    nonzero = d[d != 0]
+    p = binomtest(int((nonzero < 0).sum()), len(nonzero)).pvalue if len(nonzero) else 1.0
+    return {
+        "omit_min": float(keep.min()),
+        "omit_max": float(keep.max()),
+        "two_sided_flip": float(extreme.mean()),
+        "two_sided_sign": float(p),
+    }
+
+
+def surveys(directory=RECORDS):
+    dev = pd.read_csv(directory / "development.csv.gz")
+    tasks = pd.read_csv(directory / "development_tasks.csv.gz")
+    analysis.validate_records(dev, tasks, dev=True)
+    selected, ranking = analysis.select(dev)
+    if selected != json.loads((directory / "selection.json").read_text()):
+        raise ValueError("Selection differs from the development-only record")
+    compare_table(ranking.reset_index(), pd.read_csv(directory / "ranking.csv"))
+    valid = pd.read_csv(directory / "validation.csv.gz")
+    outcomes = pd.read_csv(directory / "validation_tasks.csv.gz")
+    analysis.validate_records(valid, outcomes, dev=False)
+    result = {"development": (len(dev), len(tasks)), "validation": (len(valid), len(outcomes))}
+    for order in analysis.ORDERS:
+        info, studies, passed = analysis.compare(valid, selected, order)
+        compare_table(
+            info.rename_axis("metric").reset_index(), pd.read_csv(directory / (order + ".csv"))
+        )
+        compare_table(studies.reset_index(), pd.read_csv(directory / (order + "_studies.csv")))
+        if order == "original":
+            result["met_standard"] = passed
+            result.update(sensitivity(studies.brier))
+    return result
+
+
+def limited_domain(directory=RECORDS):
+    runs = pd.read_csv(directory / "privacy_runs.csv.gz")
+    tasks = pd.read_csv(directory / "privacy_tasks.csv.gz")
+    private = list(product(privacy.MODES, privacy.EPSILONS))
+    conditions = [("real", 0), ("shuffle", 0), ("tree-adaptive", 0), *private]
+    expected = {
+        (study, n, s, s + 1000, method, e)
+        for study, spec in privacy.SOURCES.items()
+        for n, s, (method, e) in product(spec["sizes"], range(11101, 11111), conditions)
+    }
+    # Zero is an internal key for non-private controls, never a privacy budget.
+    for frame in [runs, tasks]:
+        if frame.epsilon.eq(0).any() or not frame.brier.between(0, 1).all():
+            raise ValueError("Invalid public evaluation")
+        frame["epsilon"] = frame.epsilon.fillna(0)
+    key = privacy.KEY
+    actual = set(runs[key].itertuples(index=False, name=None))
+    if actual != expected or len(actual) != len(runs) or not runs.status.eq("ok").all():
+        raise ValueError("Missing or duplicate public evaluation")
+    if not runs.loc[runs.epsilon == 0, "upper_bound"].isna().all():
+        raise ValueError("A non-private method is labelled private")
+    protected = runs[runs.epsilon > 0]
+    if not protected.upper_bound.between(0, protected.epsilon, inclusive="right").all():
+        raise ValueError("A measured bound exceeds the budget")
+    if tasks.duplicated([*key, "target"]).any():
+        raise ValueError("Duplicate outcome")
+    for name, spec in privacy.SOURCES.items():
+        if (
+            set(tasks.loc[tasks.study == name, "target"])
+            != {f"c{i}" for i in range(spec["columns"])}
+            or not runs.loc[runs.study == name, "tasks"].eq(spec["columns"]).all()
+        ):
+            raise ValueError("Mismatched public items")
+    stats = tasks.groupby(key).brier.agg(["mean", "size"])
+    all_scores = runs.set_index(key).join(stats, how="outer")
+    if not all_scores.tasks.eq(all_scores["size"]).all():
+        raise ValueError("Incomplete outcomes")
+    np.testing.assert_allclose(all_scores.brier, all_scores["mean"], rtol=0, atol=2e-11)
+    return len(runs), len(tasks)
+
+
+def main():
+    print(json.dumps({**surveys(), "privacy": limited_domain()}, indent=2))
+
+
+if __name__ == "__main__":
+    main()
