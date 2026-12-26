@@ -106,10 +106,12 @@ def read_parts(root, panel, design):
     return tuple(pd.concat(items, ignore_index=True) for items in (runs, tasks))
 
 
-def archive(panel="validation", directory=RECORDS, *, root=None, output=None):
+def archive(panel="validation", directory=RECORDS, *, root=None, output=None, original_dir=None):
     """Return (pre-correction, corrected) pairs of (run table, task table)."""
     if panel not in {"validation", "pfn"} or (root is None) != (output is None):
         raise ValueError("Invalid correction arguments")
+    if original_dir is not None and panel != "pfn":
+        raise ValueError("Custom original model archives require the pfn panel")
     design = plan(directory)
     files = [f"schema_{panel}_{part}.csv.gz" for part in ("runs", "tasks")]
     patches = (
@@ -124,7 +126,7 @@ def archive(panel="validation", directory=RECORDS, *, root=None, output=None):
         )
         analysis.validate_records(*original, dev=False)
     else:
-        original = pfn_results.archive(directory)[:2]
+        original = pfn_results.archive(directory, original_dir=original_dir)[:2]
     result = tuple(
         overlay(base, patch, *design, keys)
         for base, patch, keys in zip(original, patches, (KEY, [*KEY, "target"]), strict=True)
@@ -150,12 +152,21 @@ def archive(panel="validation", directory=RECORDS, *, root=None, output=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--panel", choices=["validation", "pfn"], default="validation")
+    parser.add_argument(
+        "--original",
+        type=Path,
+        help="Use local pfn_results output as the original PFN runs and tasks",
+    )
     parser.add_argument("--input", type=Path, help="Root of the rerun partitions")
     parser.add_argument("--output", type=Path, help="New directory for the verified corrections")
     args = parser.parse_args()
     if bool(args.input) != bool(args.output):
         parser.error("Supply both --input and --output or neither")
-    before, after = archive(args.panel, root=args.input, output=args.output)
+    if args.original is not None and args.panel != "pfn":
+        parser.error("--original requires --panel pfn")
+    before, after = archive(
+        args.panel, root=args.input, output=args.output, original_dir=args.original
+    )
     changed, controls = plan()
     print("Changed", sorted(changed), "reproduced controls", sorted(controls))
     print("Corrected design", len(after[0]), "conditions", len(after[1]), "outcomes")
@@ -185,6 +196,9 @@ def main():
                 print(pfn_results.singleton_summary(scores, reference, order).round(6).to_string())
                 print(differences.round(7).to_string())
                 print(table.brier.unstack().round(6).to_string())
+                both = pd.concat([reference, scores], ignore_index=True)
+                durations = both[both.order == order].groupby("method").seconds.median()
+                print("Median seconds per run", durations.round(6).to_string(), sep="\n")
 
 
 if __name__ == "__main__":

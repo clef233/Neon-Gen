@@ -76,3 +76,23 @@ def test_archive_only_changes_planned_conditions():
         assert not results.subset(old, changed).brier.equals(results.subset(new, changed).brier)
     assert after.status.eq("ok").all()
     assert outcomes.brier.notna().all()
+
+
+def test_local_pfn_archive_uses_and_validates_both_reproduced_tables(tmp_path):
+    import shutil
+
+    with pytest.raises(ValueError, match="pfn"):
+        results.archive(original_dir=tmp_path)
+    runs = pd.read_csv(results.RECORDS / "pfn_runs.csv.gz")
+    runs["seconds"] = 1.25
+    runs.to_csv(tmp_path / "pfn_runs.csv.gz", index=False)
+    tasks_path = tmp_path / "pfn_tasks.csv.gz"
+    shutil.copyfile(results.RECORDS / tasks_path.name, tasks_path)
+    (old, _), (updated, _) = results.archive("pfn", original_dir=tmp_path)
+    changed, _ = results.plan()
+    keep = updated.index.difference(results.subset(updated, changed).index)
+    assert old.seconds.eq(1.25).all() and updated.loc[keep].seconds.eq(1.25).all()
+    tasks = pd.read_csv(tasks_path)
+    tasks.iloc[:-1].to_csv(tasks_path, index=False)
+    with pytest.raises(ValueError, match="Missing"):
+        results.archive("pfn", original_dir=tmp_path)

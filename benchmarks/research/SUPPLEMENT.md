@@ -101,6 +101,8 @@ done < "$WORK/remaining.tsv"
 
 只在停止原任务后使用这份清单，避免重复调度。清单不会移动、修复、替换或提交任何结果。计算结束后仍须按前面的命令核验并合并全部分区。
 
+`pfn_results` 生成的 `$WORK/pfn-merged` 保留原解析。复现[报告中的更正结果](PFN_RESULTS.md)还需按[核验与复算](SCHEMA_RESULTS.md#核验与复算)步骤重算受影响的划分和对照。用 `--original "$WORK/pfn-merged"` 可从本机重新合并的 960 条记录和 7,872 项损失开始核对。省略它时使用仓库中的原始归档。
+
 ### 3.1 全国 ACS · 512 行上下文
 
 另按[预先记录的比较方案](PFN_ACS_PLAN.md)复查历史位置。使用上面的 `PFN` 与 `CACHE`，及[全国 ACS 的准备步骤](../REPRODUCE.md#4-nist-sdnist-25)中的 `NIST` 和 `WORK/BenchmarkData`。`WORK`、`CACHE` 与两个解释器路径均使用绝对路径。以下以 Bash 为例。输出目录会包含真实来源的模拟记录，请保存在本地。

@@ -130,6 +130,7 @@ def supplements(directory=RECORDS):
     """Require the entire published design, including unavailable measurements."""
     from . import (
         coefficient_results,
+        pfn_results,
         response_results,
         schema_results,
         transfer_results,
@@ -144,10 +145,17 @@ def supplements(directory=RECORDS):
     wide = wide_results.check(pd.read_csv(directory / "wide.csv"))
     changed, controls = schema_results.plan(directory)
     _, (scores, details) = schema_results.archive(directory=directory)
+    _, (models, outcomes) = schema_results.archive("pfn", directory=directory)
+    reference = scores[scores.method.eq(pfn_results.TREE)]
+    _, contrasts = pfn_results.compare(models, reference)
+    primary = contrasts.loc[pfn_results.BASE + " vs " + pfn_results.TREE]
     selected = json.loads((directory / "selection.json").read_text())
     info, studies, passed = analysis.compare(scores, selected)
     return {
         "national_candidates_and_pairs": national(directory),
+        "pfn": (len(models), len(outcomes)),
+        "pfn_missing_tasks": int(outcomes.brier.isna().sum()),
+        "pfn_standard_minus_tree": float(primary.difference),
         "training_import": {
             "validation": (len(scores), len(details)),
             "changed_splits": len(changed),

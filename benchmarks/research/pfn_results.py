@@ -178,10 +178,12 @@ def assemble(root, reference, targets):
     return runs, tasks
 
 
-def archive(directory=RECORDS):
+def archive(directory=RECORDS, *, original_dir=None):
+    """Read optional locally reproduced model runs against the frozen controls."""
     reference, targets = references(directory)
-    runs = pd.read_csv(directory / "pfn_runs.csv.gz")
-    tasks = pd.read_csv(directory / "pfn_tasks.csv.gz")
+    source = directory if original_dir is None else original_dir
+    runs = pd.read_csv(source / "pfn_runs.csv.gz")
+    tasks = pd.read_csv(source / "pfn_tasks.csv.gz")
     validate(runs, tasks, reference, targets)
     return runs, tasks, reference
 

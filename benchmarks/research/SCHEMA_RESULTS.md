@@ -88,6 +88,10 @@ for model in tabpfn-v3.5 tabpfn-v3.5-fast; do
     --model "$model" --cache "$CACHE" --study yrbss --repeat 1 2 5 8 \
     --public "$WORK/pfn-data" --output "$WORK/reruns")
 done
+python -m benchmarks.research.schema_results --panel pfn --original "$WORK/pfn-merged" \
+  --input "$WORK/reruns" --output "$WORK/pfn-corrected"
 ```
+
+`--original` 指向[补充实验第 3 节](SUPPLEMENT.md#3-本地-tabpfn-35)本机生成的原始 3.5 归档。若只重跑四个分区，可省略该选项以使用仓库原始归档。两种方式都以仓库的依赖树记录为参照。`--output` 只保存通过校验的更正与对照，不会改写原始分数。
 
 复算时，仅更正入口的命令显式列出需要复查的调查和划分。程序核对诊断文件中的全部受影响键和未变对照，不能用一部分更正替代整套结果。模型、编码和评分代码都不按调查名称切换规则。Built with PriorLabs-TabPFN，仅供获得许可的非商业研究。

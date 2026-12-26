@@ -138,11 +138,21 @@ def coefficients(*, directory=None):
 
 
 def local_pfn():
-    from . import pfn_results
+    from . import pfn_results, schema_results
 
-    scores, _, baseline = pfn_results.archive(RECORDS)
-    combined = pd.concat([scores, baseline], ignore_index=True)
-    return _paired(combined, [*PUBLIC, "seconds"], nullable=("rare_overlap", "brier"))
+    prior, corrected = schema_results.archive("pfn", directory=RECORDS)
+    validation = schema_results.archive(directory=RECORDS)
+
+    def paired(survey, reference):
+        baseline = reference[0][reference[0].method.eq(pfn_results.TREE)]
+        return pd.concat([survey[0], baseline], ignore_index=True)
+
+    return _with_original_scores(
+        paired(prior, validation[0]),
+        paired(corrected, validation[1]),
+        [*PUBLIC, "seconds"],
+        nullable=("rare_overlap", "brier"),
+    )
 
 
 def wide():

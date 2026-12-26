@@ -52,6 +52,8 @@ python -m neongen 问卷调查数据示例.csv -o local-pfn.csv \
 
 **Built with PriorLabs-TabPFN**。本轮[配对实验](../benchmarks/research/PFN_PLAN.md)重新取得并校验 3.5 标准与 Fast 的本地分类权重。两者用相同的 512 行上下文与 512 行查询批量。v2 只用于小型人造表的接口检查，不计入本轮成绩。较早的[历史实验记录](https://github.com/clef233/Neon-Gen/blob/c54c5a359c21a85243a9890d0de26817328f64bd/benchmarks/README.md)另存。
 
+[十二份调查的逐题预测结果](../benchmarks/research/PFN_RESULTS.md)显示，用 3.5 逐列生成问卷后训练下游分类器，标准版的平均 Brier 误差比自适应依赖树高 2.81%。Fast 和两个校准版本也没有超过依赖树。两版 3.5 复现了较少的单列单例值，但整行重合率较高。该实验只比较合成方法，不能推断直接用 TabPFN 做预测时的效果。
+
 如果已按许可在本机准备好分类权重，可先核对版本。`python -m neongen.weights` 默认检查 3.5 标准版，用 `--method tabpfn-v3.5-fast` 可单独检查 Fast。这个命令只读对应文件，使用 Python 标准库校验 SHA-256，不会导入模型 SDK。下例为 Bash。
 
 ```bash

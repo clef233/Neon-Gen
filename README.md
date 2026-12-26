@@ -109,6 +109,8 @@ print(report["pair_tv"], report["train_match"])
 
 [TabPFN 3.5 标准与 Fast 的本地用法](docs/models.md)包括权重 SHA-256 校验、离线实测和模型许可。命令行报告的 `tabpfn_activity` 可区分经验抽样和模型实际参与预测的列数。另有显式授权的 TabPFN-4 托管查价入口。
 
+[本地 TabPFN 3.5 对照](benchmarks/research/PFN_RESULTS.md)覆盖十二份公开调查。相同的 512 行训练数据下，原列序逐题预测 Brier 越低越好。自适应依赖树为 0.216670，标准版为 0.222757，Fast 为 0.222033。标准版在十二份调查上都比依赖树差。两种 3.5 经校准后均约为 0.21745。运行 `python -m benchmarks.scorecard --focus pfn --output pfn-local.html` 可离线查看逐表结果和重合风险。Built with PriorLabs-TabPFN，仅供符合许可的非商业研究。
+
 ## 如何判断有用
 
 **不要只看分布总分。** 在 UCI Adult 上，逐列独立抽样的分布质量均分达到 96.05/100，收入预测 AUC 却只有 0.4839。均衡 CART 对应为 99.58/100 和 0.9096，真实训练集的 AUC 为 0.9272。

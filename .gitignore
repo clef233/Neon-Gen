@@ -117,3 +117,7 @@ benchmark-results.json
 !benchmarks/research/records/response_runs.csv.gz
 !benchmarks/research/records/response_tasks.csv.gz
 !benchmarks/research/records/acs_counts.csv.gz
+!benchmarks/research/records/pfn_runs.csv.gz
+!benchmarks/research/records/pfn_tasks.csv.gz
+!benchmarks/research/records/schema_pfn_runs.csv.gz
+!benchmarks/research/records/schema_pfn_tasks.csv.gz
