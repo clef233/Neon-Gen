@@ -104,6 +104,56 @@ def test_counts_seeds_and_directed_slope_sets_are_checked():
             results.validate(runs, edited)
 
 
+def test_slope_distances_must_jointly_explain_the_reported_mean():
+    runs, details = fixture()
+    i = runs.index[runs.method.eq("tree-adaptive")][0]
+    rows = details.index[i * 2 : i * 2 + 2]
+    # Training = 0, held-out = 1. Change the third draw from +1/4 to -1/4.
+    # The old pooled point (+1/4) still passes the two triangle inequalities
+    # and each individual distance identity. The actual average is +1/12.
+    details.loc[rows, "draw3_holdout"] = 1.25
+    runs.loc[i, "single_holdout"] = (0.75 + 0.75 + 1.25) / 3
+    with pytest.raises(ValueError, match="three draws"):
+        results.validate(runs, details)
+    for key, value in [("pooled_train", 1 / 12), ("pooled_holdout", 11 / 12)]:
+        runs.loc[i, key] = value
+        details.loc[rows, key] = value
+    results.validate(runs, details.sample(frac=1, random_state=24))
+
+
+def test_coincident_references_allow_either_sign_but_only_attainable_means():
+    # Both distances are 1/4, so +/-1/4 are possible for each estimate.
+    row = {
+        f"{draw}_{kind}": 0.25
+        for draw in ("draw1", "draw2", "draw3")
+        for kind in ("train", "holdout")
+    }
+    reference = pd.Series([0.0])
+    for error in (0.25, 1 / 12):
+        frame = pd.DataFrame([dict(row, pooled_train=error, pooled_holdout=error)])
+        results._verify_pooled(frame, reference)
+    with pytest.raises(ValueError, match="three draws"):
+        results._verify_pooled(frame.assign(pooled_train=0, pooled_holdout=0), reference)
+
+
+def test_reference_estimates_are_identical_for_all_three_draws_and_orders():
+    runs, details = fixture()
+    i = runs.index[runs.method.eq("real")][0]
+    bad = runs.copy()
+    bad.loc[i, "complete3"] -= 1
+    with pytest.raises(ValueError, match="real reference"):
+        results.validate(bad, details)
+    # Swap two real direction indicators in just one order, keeping its mean.
+    both = runs.study.eq(runs.study.iloc[i]) & runs.split_seed.eq(runs.split_seed.iloc[i])
+    positions = runs.index[both & runs.method.eq("real")]
+    runs.loc[positions, "same_sign"] = 0.5
+    details.loc[positions * 2, "same_sign"] = False
+    results.validate(runs, details)
+    details.loc[[2 * i, 2 * i + 1], "same_sign"] = [True, False]
+    with pytest.raises(ValueError, match="column orders"):
+        results.validate(runs, details)
+
+
 def test_dashboard_preserves_all_studies_and_hides_partial_slope_means(monkeypatch):
     runs, slopes = fixture()
     # Scaled errors may be greater than one. These artificial data have one failed draw.

@@ -58,6 +58,20 @@ def _verify_tasks(runs, tasks):
     index = runs.set_index(KEY)
     if not tasks.set_index(KEY).index.isin(index.index).all():
         raise ValueError("Outcome is not paired to a recorded run")
+    real = tasks[tasks.method.eq("real")]
+    items = [*SPLIT, "target"]
+    # Column shuffling applies to the generators, never to either scoring input
+    # of the identity control. Swapping two losses can preserve a run average.
+    if (
+        real.status.eq("empty_fit").any()
+        or real.groupby(items)[["value", "status"]].nunique(dropna=False).ne(1).any().any()
+    ):
+        raise ValueError("Inconsistent real reference prediction across column orders")
+    # A target absent from the holdout is absent for everyone. A missing
+    # synthetic fit takes precedence in the scorer and can hide this status.
+    observed = tasks[~tasks.status.eq("empty_fit")]
+    if observed.groupby(items).status.nunique().gt(1).any():
+        raise ValueError("Inconsistent holdout target availability")
     for kind in LOSSES:
         stats = tasks[tasks.loss == kind].groupby(KEY).value.agg(["size", "count", "mean"])
         paired = index.join(stats, how="left")
@@ -116,6 +130,19 @@ def validate(runs, tasks, *, custom=False):
     raw = runs.method.isin(["real", ONE, TWO])
     if not runs.loc[raw, "singletons"].equals(runs.loc[raw, "exact"]):
         raise ValueError("A permutation of a column lost observed values")
+    real = runs.loc[runs.method.eq("real")].drop(columns="order")
+    if (
+        not real.train_match.eq(1).all()
+        or real.groupby(SPLIT).nunique(dropna=False).ne(1).any().any()
+    ):
+        raise ValueError("Real-training control changed across column orders")
+    if not custom:
+        widths = {
+            name: d["columns"] - len(d["exclude"]) - int(bool(d["group"]))
+            for name, d in SOURCES.items()
+        }
+        if (tasks.target > tasks.study.map(widths)).any():
+            raise ValueError("Target lies outside the retained columns")
     _verify_tasks(runs, tasks)
 
 

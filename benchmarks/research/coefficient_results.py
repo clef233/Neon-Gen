@@ -33,6 +33,38 @@ def _close(x, y):
         raise ValueError("Inconsistent coefficient estimates")
 
 
+def _verify_pooled(slopes, reference):
+    """Require one set of three estimates consistent with *both* sets of distances.
+
+    Put the standardized training slope at zero and the held-out slope at d >= 0.
+    Each draw can only be at +/- its reported training error. Retain each sign
+    consistent with its held-out error, including both signs when d is zero.
+    The same three signed values must give the reported mean on both scales.
+    """
+    d = reference.to_numpy(dtype=float)
+    if not np.isfinite(d).all():
+        raise ValueError("Missing reference for a reported slope")
+    train, held = (
+        slopes[[f"draw{i}_{name}" for i in (1, 2, 3)]].to_numpy(dtype=float).T for name in ERRORS
+    )
+    a, b = (slopes[f"pooled_{name}"].to_numpy(dtype=float) for name in ERRORS)
+    # Averages can cancel almost completely. Use a scale local to each slope,
+    # including the unpooled distances rounded in the archived CSV.
+    tol = TOL * (1 + np.maximum.reduce([d, train.max(axis=0), held.max(axis=0)]))
+    possible = {sign: np.abs(np.abs(sign * train - d) - held) <= tol for sign in (-1, 1)}
+    matched = np.zeros(len(d), dtype=bool)
+    for i, j, k in product((-1, 1), repeat=3):
+        eligible = possible[i][0] & possible[j][1] & possible[k][2]
+        if not eligible.any():
+            continue
+        mean = (i * train[0] + j * train[1] + k * train[2]) / 3
+        matched |= (
+            eligible & (np.abs(np.abs(mean) - a) <= tol) & (np.abs(np.abs(mean - d) - b) <= tol)
+        )
+    if not matched.all():
+        raise ValueError("Pooled slope errors cannot be obtained from the three draws")
+
+
 def _verify_slopes(good, slopes):
     if not len(good) and not len(slopes):
         return
@@ -61,7 +93,8 @@ def _verify_slopes(good, slopes):
     if not slopes.same_sign.isin([True, False]).all():
         raise ValueError("Invalid direction")
     recomputed = pd.DataFrame(index=slopes.index)
-    reference = slopes[slopes.method == "real"].set_index(KEY[:-1] + PAIR).pooled_holdout
+    real = slopes[slopes.method == "real"]
+    reference = real.set_index(KEY[:-1] + PAIR).pooled_holdout
     original = slopes.join(reference.rename("base"), on=KEY[:-1] + PAIR).base
     for key in ERRORS:
         cols = [f"draw{i}_{key}" for i in range(1, 4)]
@@ -74,11 +107,13 @@ def _verify_slopes(good, slopes):
         recomputed[avg] = values[avg]
         if (values[avg] > recomputed[f"single_{key}"] * (1 + TOL) + TOL).any():
             raise ValueError("Averaged slopes violate the triangle inequality")
-    for part in ("draw1", "draw2", "draw3", "pooled"):
-        a, b = (slopes[part + "_" + key] for key in ERRORS)
-        # In one dimension, the largest of three absolute distances equals
-        # the sum of the other two. All three use the original HC1 scale.
-        _close(2 * np.maximum(np.maximum(a, b), original), a + b + original)
+    # The training reference reuses the very same table for all draws and orders.
+    for draw in ("draw1", "draw2", "draw3"):
+        _close(real[draw + "_train"], 0)
+        _close(real[draw + "_holdout"], real.pooled_holdout)
+    if (real.groupby(SPLIT + PAIR)[["pooled_holdout", "same_sign"]].nunique() != 1).any().any():
+        raise ValueError("Reference slope changed across column orders")
+    _verify_pooled(slopes, original)
     recomputed["same_sign"] = slopes.same_sign.astype(int)
     by_key = recomputed.groupby([slopes[c] for c in KEY]).mean()
     _close(by_key.loc[good.index, METRICS], good[METRICS])
@@ -135,7 +170,13 @@ def validate(runs, slopes, *, custom=False):
     if (good.fields < 2).any() or good[COMPLETIONS].lt(4 * good.fields, axis=0).any().any():
         raise ValueError("Insufficient complete cases")
     _verify_slopes(good, slopes)
-    real = runs.loc[runs.method.eq("real") & ok]
+    references = runs.loc[runs.method.eq("real")]
+    if (
+        not references.groupby(SPLIT).status.nunique().eq(1).all()
+        or not references[COMPLETIONS[2:]].eq(references.train_complete, axis=0).all().all()
+    ):
+        raise ValueError("Inconsistent real reference")
+    real = references.loc[references.status.eq("ok")]
     _close(real.pooled_train, 0)
     _close(real.pooled_holdout, real.single_holdout)
     if len(real.groupby(SPLIT)) != len(good.reset_index().groupby(SPLIT)):

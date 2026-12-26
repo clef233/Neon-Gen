@@ -34,7 +34,7 @@ def example():
                 "holdout_tv": 0.09,
                 "triple_tv": 0.1 if method == summary.TWO else 0.2,
                 "missing_gap": 0.01,
-                "train_match": 0.5,
+                "train_match": 1.0 if method == "real" else 0.5,
                 "nearest_train": 0.6,
                 "distance_auc": 0.61,
                 "unique_matches": 1,
@@ -84,13 +84,43 @@ def test_controls_and_paired_intervals_require_complete_studies():
 
 def test_prediction_failure_is_visible_in_all_aggregates():
     runs, tasks = example()
-    tasks.loc[0, ["value", "status"]] = [np.nan, "empty_test"]
-    runs.loc[0, ["brier", "brier_missing"]] = [np.nan, 1]
+    held = runs.study.eq(runs.study[0]) & runs.split_seed.eq(runs.split_seed[0])
+    tasks.loc[held, ["value", "status"]] = [np.nan, "empty_test"]
+    runs.loc[held, ["brier", "brier_missing"]] = [np.nan, 1]
+    other = runs.index[held & runs.method.eq(summary.ONE)][0]
+    tasks.loc[other, "status"] = "empty_fit"
     summary.validate(runs, tasks)
     stats = summary.means(runs, "original")
     assert np.isnan(stats.loc[(runs.study[0], "real"), "brier"])
     pair = summary.paired(stats, summary.ONE, "real", "brier")
     assert pair["delta"] is None and pair["studies"] == 7
+    tasks.loc[other, ["value", "status"]] = [0.25, "ok"]
+    runs.loc[other, ["brier", "brier_missing"]] = [0.25, 0]
+    with pytest.raises(ValueError, match="holdout target"):
+        summary.validate(runs, tasks)
+
+
+def test_reference_tasks_cannot_be_exchanged_while_preserving_the_mean():
+    runs, first = example()
+    second = first.assign(target=1, value=0.5)
+    tasks = pd.concat([first, second], ignore_index=True)
+    runs = runs.assign(brier_tasks=2, brier=0.375)
+    summary.validate(runs, tasks)
+    baseline = runs.index[runs.method.eq("real")][0]
+    tasks.loc[[baseline, len(first) + baseline], "value"] = [0.5, 0.25]
+    with pytest.raises(ValueError, match="reference prediction"):
+        summary.validate(runs, tasks)
+
+
+def test_reference_structure_and_target_bounds_are_independent_of_candidate_scores():
+    runs, tasks = example()
+    control = runs.index[runs.method.eq("real")][0]
+    changed = runs.copy()
+    changed.loc[control, "holdout_tv"] = 0.87
+    with pytest.raises(ValueError, match="control changed"):
+        summary.validate(changed, tasks)
+    with pytest.raises(ValueError, match="retained columns"):
+        summary.validate(runs, tasks.assign(target=32))
 
 
 def test_reject_missing_tasks_changed_controls_or_unpaired_data():
@@ -99,7 +129,7 @@ def test_reject_missing_tasks_changed_controls_or_unpaired_data():
         summary.validate(runs, tasks.iloc[1:])
     with pytest.raises(ValueError):
         summary.validate(runs.iloc[1:], tasks)
-    for name, val in [("natural_match", 0), ("near", 0), ("brier", 0), ("unique_matches", 257)]:
+    for name, val in [("natural_match", 0), ("near", 0), ("brier", 0), ("unique_matches", 513)]:
         invalid = runs.copy()
         invalid.loc[0, name] = val
         with pytest.raises(ValueError):
