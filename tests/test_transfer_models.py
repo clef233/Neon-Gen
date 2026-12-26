@@ -46,7 +46,12 @@ def parity():
 
 
 def test_interaction_evidence_when_bivariate_information_is_zero():
+    from benchmarks.research.transfer_usage import count
+
     codes = parity()
+    frame = pd.DataFrame(codes, columns=list("xyz"))
+    assert count(frame) == count(frame.astype(str), 809) == 1
+    assert count(frame.iloc[:, :2]) == 0
     x, y, z = codes.T
     assert models.gain(x, y, z) == pytest.approx(2 * len(z) * np.log(2) - 2 * np.log(len(z)))
     assert models.gain(x, y, x) < 0

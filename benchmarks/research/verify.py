@@ -106,8 +106,22 @@ def limited_domain(directory=RECORDS):
     return len(runs), len(tasks)
 
 
+def supplements(directory=RECORDS):
+    """Require the entire published design, including unavailable measurements."""
+    from . import coefficient_results, transfer_results
+
+    transfer, tasks = transfer_results.archive(directory)
+    coefficients, slopes = coefficient_results.archive(directory)
+    return {
+        "transfer": (len(transfer), len(tasks)),
+        "transfer_missing_tasks": int(tasks.status.ne("ok").sum()),
+        "coefficients": (len(coefficients), len(slopes)),
+        "coefficient_unavailable": int(coefficients.status.ne("ok").sum()),
+    }
+
+
 def main():
-    print(json.dumps({**surveys(), "privacy": limited_domain()}, indent=2))
+    print(json.dumps({**surveys(), "privacy": limited_domain(), **supplements()}, indent=2))
 
 
 if __name__ == "__main__":

@@ -2,6 +2,8 @@
 
 [预先确定的八表设计](TRANSFER_PLAN.md) · [回归设计](COEFFICIENT_PLAN.md) · [生成器](transfer_models.py) · [独立评测](transfer.py) · [重跑原实验](SUPPLEMENT.md)
 
+公开结果见[低频值和双父节点](TRANSFER_RESULTS.md)及[回归系数](COEFFICIENT_RESULTS.md)。下面的自有数据报告只读取指定目录的统计。
+
 ## 自有 CSV 或 XLSX
 
 该命令是研究入口。它会在本机多次训练、合成和评测，只写出逐次与逐题误差，不导出生成行。无需模型下载、账号或 API。

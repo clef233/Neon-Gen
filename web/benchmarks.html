@@ -141,9 +141,9 @@
   <noscript>请启用 JavaScript 查看交互式结果。逐次评分也可在项目的 benchmarks/scores 目录查看。</noscript>
   <div id="studies" role="group" aria-label="选择实验"></div>
   <div id="study-summary" class="card study-summary" hidden>
-    <div><span>原列序 · 平均 Brier 变化</span><strong id="primary-gap"></strong></div>
+    <div><span id="primary-metric"></span><strong id="primary-gap"></strong></div>
     <div><span>下降 / 持平 / 上升</span><strong id="primary-counts"></strong></div>
-    <p>主比较为自适应依赖树相对均衡 CART 加校准检查。按调查等权，预测损失越低越好。<a href="#pair-card">查看配对差值</a></p>
+    <p><span id="primary-methods"></span> <a id="primary-link" href="#pair-card">查看主比较差值</a></p>
   </div>
   <details class="card" id="history" hidden>
     <summary>全国 ACS · 历史输出复算 <span id="history-summary"></span></summary>

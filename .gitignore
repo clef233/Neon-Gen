@@ -106,3 +106,7 @@ benchmark-results.json
 !benchmarks/research/records/age-stages.csv
 !benchmarks/research/records/history.csv
 !benchmarks/research/records/relative.csv
+!benchmarks/research/records/transfer_runs.csv.gz
+!benchmarks/research/records/transfer_tasks.csv.gz
+!benchmarks/research/records/coefficient_runs.csv.gz
+!benchmarks/research/records/coefficient_slopes.csv.gz

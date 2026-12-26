@@ -140,6 +140,7 @@ const scenarios = {
     origin: "https://github.com/amazon-science/tabsyn"
   },
   validation: {
+    primary: ["tree-adaptive", "balanced-guarded", "brier"],
     label: "跨调查验证", title: "12 份调查的模型比较", choices: validationChoices,
     metric: ["brier", "holdout_tv", "triple_tv", "train_tv", ...exposure, "distance_auc", "unseen_common", "rare_overlap"],
     design: "在另外 4 份调查上选择并冻结候选。每份验证表做 10 次划分，训练与生成各 512 行，真实留出 1,024 行。",
@@ -158,15 +159,17 @@ const scenarios = {
     origin: research + "WIDE.md"
   },
   transfer: {
+    primary: ["two-parent", "tree-adaptive", "triple_tv"],
     label: "双父节点与低频值", title: "8 份新调查的迁移检验", choices: transferChoices,
     metric: ["triple_tv", "holdout_tv", "brier", "scaled_mae", "missing_gap", "rare_overlap", "near_overlap", ...exposure, "distance_auc"],
     design: "每份调查 10 次划分，512 行训练、1,024 行留出。对比三种模型，以及各自在低频处理后的表现。真实训练表作为参照。",
     reading: "先比较双父节点和自适应依赖树的三列 TV。再对照同一方法处理低频值前后的单例值精确、邻近保留率与预测误差。",
-    linked: "第二个父节点由训练条件互信息和 BIC 决定。低频处理合并少于五次的回答，连续值以分组均值替换。没有指定联动。",
+    linked: "用训练集条件互信息和 BIC 决定是否增加第二个父节点。未达到阈值时沿用单父节点。低频处理将不足五次的分类或短量表回答置空，其他数值用分组均值替换。",
     limits: "合并可能加重缺失或产生小数。只展示当前范围内每个划分均有结果的指标，部分可用的项目见完整报告。较低重合不保证匿名。",
     origin: research + "TRANSFER_RESULTS.md"
   },
   coefficients: {
+    primary: ["tree-adaptive", "balanced-guarded", "pooled_holdout"],
     label: "回归系数", title: "6 份调查的回归斜率", choices: coefficientChoices,
     metric: ["pooled_holdout", "single_holdout", "first_holdout", "pooled_train", "single_train", "first_train", "slope_agreement", "train_match", "rare_overlap"],
     design: "每份调查 10 次划分，训练与留出各 1,024 行。每种方法生成三份等量的表。整行重抽是抽样参照，会重复原始记录。",
@@ -176,6 +179,7 @@ const scenarios = {
     origin: research + "COEFFICIENT_RESULTS.md"
   },
   pfn: {
+    primary: ["tabpfn-v3.5", "tree-adaptive", "brier"],
     label: "TabPFN 3.5", title: "TabPFN 3.5 · 本地补充比较", choices: validationChoices,
     metric: ["brier", "holdout_tv", "triple_tv", "train_tv", ...exposure, "distance_auc", "unseen_common", "rare_overlap", "seconds"],
     design: "Built with PriorLabs-TabPFN · 仅供非商业研究。标准版、Fast 及其校准版沿用原验证集划分。每份调查 10 次，训练与合成各 512 行，留出 1,024 行。",
@@ -280,13 +284,34 @@ function targetLevel(direction, row) {
 }
 
 function primarySummary() {
-  $("study-summary").hidden = selected !== "validation" || $("scenario").value !== "all-original";
-  if ($("study-summary").hidden) return;
-  const baseline = new Map(subset.filter(r => r.method === "balanced-guarded").map(r => [r.seed, r.brier]));
-  const changes = subset.filter(r => r.method === "tree-adaptive").map(r => r.brier - baseline.get(r.seed));
-  $("primary-gap").textContent = summarize(changes).mean.toFixed(6);
-  $("primary-counts").textContent = [-1,0,1].map(sign => changes.filter(x => Math.sign(x) === sign).length).join(" / ");
+  const panel = $("study-summary");
+  panel.hidden = true;
+  const main = scenarios[selected].primary;
+  if (!main || $("scenario").value !== "all-original") return;
+  const [candidate, reference, key] = main;
+  if (!columns.includes(key)) return;
+  const baseline = new Map(subset.filter(r => r.method === reference).map(r => [r.seed, r[key]]));
+  const changes = subset.filter(r => r.method === candidate).map(r => r[key] - baseline.get(r.seed));
+  const total = new Set(subset.map(r => r.seed)).size;
+  if (!total || baseline.size !== total || changes.length !== total || !changes.every(Number.isFinite)) return;
+  const [title, , , unit] = metrics[key];
+  $("primary-metric").textContent = "原列序 · " + title + "变化" + (unit === "SE" ? "（训练标准误）" : "");
+  const mean = summarize(changes).mean;
+  $("primary-gap").textContent = (mean > 0 ? "+" : "") + mean.toFixed(6);
+  const signs = changes.map(x => Math.abs(x) < 1e-12 ? 0 : Math.sign(x));
+  $("primary-counts").textContent = [-1,0,1].map(sign => signs.filter(x => x === sign).length).join(" / ");
+  $("primary-methods").textContent = "主比较为" + methods[candidate] + "相对" + methods[reference] +
+    "。按调查等权，误差越低越好。";
+  panel.hidden = false;
 }
+
+$("primary-link").addEventListener("click", () => {
+  const [candidate, reference, key] = scenarios[selected].primary;
+  $("metric").value = key;
+  $("candidate").value = candidate;
+  $("baseline").value = reference;
+  render();
+});
 
 function historicalComparison() {
   const panel = $("history");
@@ -380,15 +405,8 @@ function pairOptions() {
   $("pair-card").hidden = names.length < 2;
   let initial = names.includes("cart-balanced") ? "cart-balanced" : names.find(n => n !== "cart");
   let reference = "cart";
-  if (selected === "validation" || selected === "coefficients") {
-    initial = "tree-adaptive";
-    reference = "balanced-guarded";
-  } else if (selected === "transfer") {
-    initial = "two-parent";
-    reference = "tree-adaptive";
-  } else if (selected === "pfn") {
-    initial = "tabpfn-v3.5";
-    reference = "tree-adaptive";
+  if (scenarios[selected].primary) {
+    [initial, reference] = scenarios[selected].primary;
   } else if (selected === "wide") {
     initial = "balanced-guarded";
     reference = "balanced";
@@ -535,6 +553,24 @@ function calibrationScope() {
     (subset[0].reference_gap == null ? "" : "，含新组合的行 " + percent("reference_gap")) + "。";
 }
 
+function missingCoverage(absent) {
+  const note = $("missing-note");
+  note.hidden = !absent.length || !scenarios[selected].primary;
+  if (note.hidden) return;
+  // Count distinct survey/split pairs, even in a view of per-survey means.
+  const suffix = $("scenario").value.slice(3);
+  const rows = acrossStudies() ? scores[selected].filter(
+    r => !r.dataset.startsWith("all-") && r.dataset.endsWith(suffix)
+  ) : subset;
+  const split = r => r.dataset + "/" + r.seed;
+  const total = new Set(rows.map(split)).size;
+  const counts = absent.map(k => {
+    const missing = new Set(rows.filter(r => r[k] == null).map(split)).size;
+    return metrics[k][0] + " " + (total - missing) + "/" + total;
+  });
+  note.textContent = "以下指标有缺分或不适用，未合并展示。各方法均可计算的划分数为" + counts.join("、") + "。";
+}
+
 function scope() {
   const plan = scenarios[selected];
   const code = $("scenario").value;
@@ -546,7 +582,6 @@ function scope() {
   $("size").disabled = sizes.length === 1;
   subset = subset.filter(r => (r.n || r.rows || 4096) === pref);
   calibrationScope();
-  primarySummary();
   const hasLinked = subset.some(r => r.method.includes("-joint"));
   const general = subset.filter(r => !r.method.includes("-joint"));
   const toggle = $("with-linked");
@@ -562,10 +597,8 @@ function scope() {
     "当前隐藏联动实验。勾选定向实验后可查看指定字段及结果。" : plan.linked;
   const recent = $("metric").value;
   columns = plan.metric.filter(k => subset.every(r => r[k] != null));
-  const absent = plan.metric.filter(k => !columns.includes(k));
-  $("missing-note").hidden = !absent.length || !["validation", "transfer", "coefficients", "pfn"].includes(selected);
-  $("missing-note").textContent = absent.length ?
-    "部分划分缺分或不适用，未展示" + absent.map(k => metrics[k][0]).join("、") + "。" : "";
+  missingCoverage(plan.metric.filter(k => !columns.includes(k)));
+  primarySummary();
   $("metric").replaceChildren(...columns.map(k => new Option(metrics[k][0], k, false, k === recent)));
   pairOptions();
   render();

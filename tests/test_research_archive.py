@@ -34,6 +34,42 @@ def test_every_opendp_control_budget_and_target():
     assert verify.limited_domain() == (450, 5130)
 
 
+def test_archived_transfer_and_slope_panels_rebuild_the_predefined_comparisons():
+    from benchmarks.research import coefficient_results, transfer_results
+
+    counts = verify.supplements()
+    transfer, tasks = transfer_results.archive()
+    slopes, details = coefficient_results.archive()
+    assert counts["transfer"] == (8 * 10 * 2 * 7, len(tasks))
+    assert counts["coefficients"] == (6 * 10 * 2 * 9, len(details))
+    assert counts["transfer_missing_tasks"] == tasks.status.ne("ok").sum()
+    assert counts["coefficient_unavailable"] == slopes.status.ne("ok").sum()
+    t, c = pd.DataFrame(dashboard.transfer()), pd.DataFrame(dashboard.coefficients())
+    assert not {"target", "predictor", "seconds", "seed1", "status"}.intersection(c)
+    for order in analysis.ORDERS:
+        scope = "all-" + order
+        three_way = t[t.dataset == scope].pivot(index="label", columns="method", values="triple_tv")
+        summary = transfer_results.means(transfer, order)
+        paired = transfer_results.paired(
+            summary, transfer_results.TWO, transfer_results.ONE, "triple_tv"
+        )
+        assert three_way.shape == (8, 7)
+        changed = three_way["two-parent"] - three_way["tree-adaptive"]
+        assert changed.mean() == pytest.approx(paired["delta"], abs=2e-11)
+        pooled = c[c.dataset == scope].pivot(
+            index="label", columns="method", values="pooled_holdout"
+        )
+        _, difference, _ = coefficient_results.compare(slopes, order)
+        assert pooled.shape == (6, 9)
+        pd.testing.assert_series_equal(
+            pooled["tree-adaptive"] - pooled["balanced-guarded"],
+            difference,
+            check_names=False,
+            rtol=0,
+            atol=2e-11,
+        )
+
+
 def test_every_known_benchmark_and_age_group_stage():
     seeds = [17, 29, 43]
     for file, names in [("acs", ["national", "ma", "tx"]), ("adult", ["adult"])]:

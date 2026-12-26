@@ -183,10 +183,8 @@ def render(*, offline=False, directory=SCORES, focus=None, include_pfn=False):
         from .research import dashboard
 
         results["validation"] = dashboard.validation()
-        if (dashboard.RECORDS / "transfer_runs.csv.gz").is_file():
-            results["transfer"] = dashboard.transfer()
-        if (dashboard.RECORDS / "coefficient_runs.csv.gz").is_file():
-            results["coefficients"] = dashboard.coefficients()
+        results["transfer"] = dashboard.transfer()
+        results["coefficients"] = dashboard.coefficients()
         if (dashboard.RECORDS / "wide.csv").is_file():
             results["wide"] = dashboard.wide()
         if include_pfn:
