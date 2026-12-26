@@ -66,7 +66,7 @@ def _blocks(columns, joint):
             yield linked
 
 
-def cart(frame, categories, size, seed, min_leaf=None, joint=(), balanced=False):
+def cart(frame, categories, size, seed, min_leaf=None, joint=(), balanced=False, *, screened=False):
     """Sequential CART with optional multivariate leaf resampling.
 
     For a linked block use squared error on the combined numeric, missingness
@@ -76,8 +76,22 @@ def cart(frame, categories, size, seed, min_leaf=None, joint=(), balanced=False)
 
     rng = np.random.default_rng(seed)
     leaf = min_leaf if min_leaf is not None else min(12, max(2, len(frame) // 10))
+    if screened:
+        from .adaptive import _tokens, information
+
+        if joint:
+            raise ValueError("按互信息筛选特征时不能使用联动组")
+        width = int(np.ceil(np.sqrt(frame.shape[1])))
+        affinity = information(_tokens(frame, categories)[0])
     features, generated, output = [], [], {}
-    for names in _blocks(frame.columns, joint):
+    feature_indices = []
+    for column_index, names in enumerate(_blocks(frame.columns, joint)):
+        use = range(len(features))
+        if screened and column_index > width:
+            # Only previous columns are eligible. Break ties by original order,
+            # then retain that same order in the design matrix for the tree.
+            top = set(np.argsort(-affinity[column_index, :column_index], kind="stable")[:width])
+            use = [i for i, j in enumerate(feature_indices) if j in top]
         blocks = []
         discrete = len(names) == 1 and names[0] in categories
         for name in names:
@@ -93,7 +107,7 @@ def cart(frame, categories, size, seed, min_leaf=None, joint=(), balanced=False)
                 if len(names) > 1 and values.shape[1] == 1:
                     values = (values - values.mean()) / (values.std() or 1)
                 blocks.append(values)
-        if not features or not blocks or len(frame) < 2 * leaf:
+        if not use or not blocks or len(frame) < 2 * leaf:
             donors = (
                 rng.permutation(np.resize(rng.permutation(len(frame)), size))
                 if balanced
@@ -102,10 +116,13 @@ def cart(frame, categories, size, seed, min_leaf=None, joint=(), balanced=False)
         else:
             tree = DecisionTreeClassifier if discrete else DecisionTreeRegressor
             model = tree(min_samples_leaf=leaf, random_state=seed)
-            x = np.column_stack(features)
+            x = np.column_stack([features[i] for i in use])
             model.fit(x, codes if discrete else np.column_stack(blocks))
             donors = _by_group(
-                model.apply(x), model.apply(np.column_stack(generated)), rng, balanced
+                model.apply(x),
+                model.apply(np.column_stack([generated[i] for i in use])),
+                rng,
+                balanced,
             )
         for name in names:
             output[name] = _take(frame[name], donors)
@@ -113,6 +130,7 @@ def cart(frame, categories, size, seed, min_leaf=None, joint=(), balanced=False)
             block = block.astype(np.float32, copy=False)
             features.append(block)
             generated.append(block[donors])
+            feature_indices.append(column_index)
     return pd.DataFrame(output, columns=frame.columns)
 
 

@@ -33,8 +33,9 @@ def _tokens(frame, categories):
     return codes - offsets[:-1], offsets
 
 
-def _structure(codes):
-    """Greedy maximum spanning tree using bias-adjusted normalized information."""
+def information(codes):
+    """Bias-adjusted normalized information on all training pairs."""
+    codes = np.asfortranarray(codes)
     n, d = codes.shape
     entropy = np.zeros(d)
     score = np.zeros((d, d))
@@ -49,6 +50,13 @@ def _structure(codes):
             score[i, j] = score[j, i] = max(information - bias, 0) / max(
                 np.sqrt(entropy[i] * entropy[j]), 1e-12
             )
+    return score
+
+
+def _structure(codes):
+    """Greedy maximum spanning tree using bias-adjusted normalized information."""
+    d = codes.shape[1]
+    score = information(codes)
     selected = [int(score.sum(axis=1).argmax())]
     edges = [(None, selected[0])]
     while len(edges) < d:
