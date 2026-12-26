@@ -33,3 +33,12 @@
 python -m benchmarks.research.input_audit --validation "$WORK/pfn-data" \
     --transfer "$WORK/transfer-data" --coefficients "$WORK/slopes-data"
 ```
+
+### 重算分数前的输入核对
+
+[留出解析程序](schema_trial.py)也单独读取分组字段，比较新旧分组值和留出单元格。[120 行诊断](records/schema_inputs.csv)中仅前述三个划分有变化，按种子顺序分别出现 2、1、6 个训练未见的非空文字回答。这些出现次数可能对应重复入选的受访者。按上述规则另跑种子 7101 作为同表的未变化对照。其余原记录不替换。诊断命令只读原文件，不拟合模型。
+
+```bash
+python -m benchmarks.research.schema_trial --public "$WORK/pfn-data" --output "$WORK/schema_inputs.csv"
+cmp "$WORK/schema_inputs.csv" benchmarks/research/records/schema_inputs.csv
+```

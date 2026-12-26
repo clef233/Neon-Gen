@@ -110,3 +110,4 @@ benchmark-results.json
 !benchmarks/research/records/transfer_tasks.csv.gz
 !benchmarks/research/records/coefficient_runs.csv.gz
 !benchmarks/research/records/coefficient_slopes.csv.gz
+!benchmarks/research/records/schema_inputs.csv
