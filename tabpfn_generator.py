@@ -47,12 +47,15 @@ class TabPFNGenerator(DataGenerator):
         self.context_rows = context_rows
         self.batch_rows = batch_rows
         self.context = None
+        self.last_activity = None
 
     def prepare_data(self, df, categorical_columns=None):
         self.context = None
+        self.last_activity = None
         return super().prepare_data(df, categorical_columns)
 
     def train(self, df):
+        self.last_activity = None
         if self.original_data is None or not df.equals(self.original_data):
             raise ValueError("请先对训练数据调用 prepare_data")
         self.context = df.sample(min(len(df), self.context_rows), random_state=self.seed)
@@ -89,7 +92,7 @@ class TabPFNGenerator(DataGenerator):
             **settings,
         )
 
-    def _draw_codes(self, train_x, test_x, codes, categorical_indices):
+    def _draw_codes(self, train_x, test_x, codes, categorical_indices, activity):
         """Draw class labels. Partition wide vocabularies into conditional subgroups."""
         labels = np.unique(codes)
         if len(labels) == 1:
@@ -100,7 +103,7 @@ class TabPFNGenerator(DataGenerator):
         if len(labels) > 10:
             # Balanced by number of labels. Each leaf only sees its own group's rows.
             groups = np.searchsorted(labels, codes) // int(np.ceil(len(labels) / 10))
-            chosen = self._draw_codes(train_x, test_x, groups, categorical_indices)
+            chosen = self._draw_codes(train_x, test_x, groups, categorical_indices, activity)
             result = np.empty(len(test_x), dtype=int)
             for group in np.unique(chosen):
                 train_mask, test_mask = groups == group, chosen == group
@@ -109,11 +112,13 @@ class TabPFNGenerator(DataGenerator):
                     test_x[test_mask],
                     codes[train_mask],
                     categorical_indices,
+                    activity,
                 )
             return result
 
         classifier = self._classifier(categorical_indices)
         classifier.fit(train_x, codes)
+        activity["fit_calls"] += 1
         classes = np.asarray(classifier.classes_)
         if classes.ndim != 1 or not np.array_equal(np.sort(classes), labels):
             raise RuntimeError("TabPFN 返回的类别与训练选项不一致")
@@ -121,6 +126,7 @@ class TabPFNGenerator(DataGenerator):
         for start in range(0, len(test_x), self.batch_rows):
             block = test_x[start : start + self.batch_rows]
             probs = np.asarray(classifier.predict_proba(block), dtype=float)
+            activity["prediction_batches"] += 1
             if (
                 probs.shape != (len(block), len(classes))
                 or not np.isfinite(probs).all()
@@ -162,6 +168,7 @@ class TabPFNGenerator(DataGenerator):
         return estimate(len(self.context), classes, n_samples, self.batch_rows)
 
     def generate(self, n_samples):
+        self.last_activity = None
         if self.context is None or n_samples < 1:
             raise ValueError("请先训练模型，并指定正数样本量")
         if self.version == "v4":
@@ -175,13 +182,26 @@ class TabPFNGenerator(DataGenerator):
         return self._generate(n_samples)
 
     def _generate(self, n_samples):
+        # Successful Python SDK calls, not network requests, tokens or processor passes.
+        activity = {
+            "context_rows": len(self.context),
+            "fit_calls": 0,
+            "prediction_batches": 0,
+            "predicted_columns": 0,
+            "unmodeled_columns": 0,
+        }
         train_x = np.empty((len(self.context), 0))
         test_x = np.empty((n_samples, 0))
         categorical_indices = []
         generated = {}
         for i, (name, column) in enumerate(self.context.items()):
             codes, values = self._target(name, column)
-            chosen = self._draw_codes(train_x, test_x, codes, categorical_indices)
+            prior = activity["prediction_batches"]
+            chosen = self._draw_codes(train_x, test_x, codes, categorical_indices, activity)
+            if activity["prediction_batches"] > prior:
+                activity["predicted_columns"] += 1
+            else:
+                activity["unmodeled_columns"] += 1
             if values is not None:
                 generated[name] = pd.Series(values.take(chosen), dtype=column.dtype)
                 train_feature, test_feature = codes, chosen
@@ -196,4 +216,6 @@ class TabPFNGenerator(DataGenerator):
                 train_feature, test_feature = numbers, numbers[donor_rows]
             train_x = np.column_stack((train_x, train_feature))
             test_x = np.column_stack((test_x, test_feature))
-        return pd.DataFrame(generated)
+        frame = pd.DataFrame(generated)
+        self.last_activity = activity
+        return frame

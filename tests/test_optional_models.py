@@ -2,6 +2,7 @@
 
 import sys
 import types
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -126,6 +127,9 @@ def test_v4_adapter_uses_requested_version_and_excludes_columns(monkeypatch):
     assert list(out) == ["group", "answer"]
     assert out.answer.nunique() == 1
     assert "private" not in str(report)
+    counts = report["tabpfn_activity"]
+    assert counts["prediction_batches"] == counts["predicted_columns"] == counts["fit_calls"] == 1
+    assert counts["unmodeled_columns"] == 1
 
 
 @pytest.mark.parametrize("probs", [[np.nan, 1], [-0.01, 1], [0, 0], [1], [np.inf, 0]])
@@ -139,6 +143,7 @@ def test_invalid_probabilities_are_rejected(probs):
         pytest.raises(RuntimeError, match="概率"),
     ):
         model.generate(10)
+    assert model.last_activity is None
 
 
 @pytest.mark.optional
@@ -156,6 +161,8 @@ def test_v4_actual_sdk_constructs_offline(monkeypatch):
 
 @pytest.mark.optional
 def test_local_pfn_constructor_skips_weight_loading(monkeypatch):
+    from neongen.weights import MODELS
+
     monkeypatch.setenv("TABPFN_DISABLE_TELEMETRY", "1")
     pytest.importorskip("tabpfn")
     for version in ("v2", "v3.5-fast", "v3.5"):
@@ -163,6 +170,8 @@ def test_local_pfn_constructor_skips_weight_loading(monkeypatch):
         assert estimator.device == "cpu"
         assert estimator.categorical_features_indices == [1]
         assert estimator.n_estimators == 1
+        if version.startswith("v3.5"):
+            assert Path(estimator.model_path).name == MODELS["tabpfn-" + version][0]
 
 
 def test_invalid_prediction_vocabulary_rejected():

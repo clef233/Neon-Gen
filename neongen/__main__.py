@@ -155,6 +155,13 @@ def main(argv=None):
     except (OSError, ValueError, RuntimeError) as exc:
         parser.error(str(exc))
 
+    if "tabpfn_activity" in report:
+        activity = report["tabpfn_activity"]
+        print(
+            f"{args.method} · 条件预测 {activity['predicted_columns']} 列 · "
+            f"未用模型预测 {activity['unmodeled_columns']} 列 · "
+            f"SDK 拟合 {activity['fit_calls']} 次 · 预测 {activity['prediction_batches']} 批"
+        )
     if not args.output:
         print(
             f"{args.method} · 仅写出指标摘要 · 训练行重合率 {report['train_match']:.1%}"

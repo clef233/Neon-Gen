@@ -143,7 +143,7 @@ def select_columns(data, options):
     return train, cats
 
 
-def _sample(train, cats, opts, allow_remote):
+def _sample(train, cats, opts):
     size, seed = opts.n_samples, opts.seed
     if opts.method == "cart":
         sample = sampling.cart(
@@ -179,25 +179,33 @@ def _sample(train, cats, opts, allow_remote):
         model.train(
             processed, epochs=opts.epochs, batch_size=opts.batch_size, pac=opts.pac, seed=seed
         )
-    else:
-        from tabpfn_generator import TabPFNGenerator
+        return model.generate(size)
+    raise ValueError("无法识别的本地合成方法")
 
-        model = TabPFNGenerator(
-            version=opts.method.removeprefix("tabpfn-"),
-            seed=seed,
-            context_rows=opts.context_rows,
-            batch_rows=opts.query_rows,
-            local_weights=opts.local_weights,
-            allow_remote=allow_remote,
-        )
-        model.train(model.prepare_data(train, cats))
-    return model.generate(size)
+
+def _tabpfn(train, cats, options, allow_remote):
+    from tabpfn_generator import TabPFNGenerator
+
+    model = TabPFNGenerator(
+        version=options.method.removeprefix("tabpfn-"),
+        seed=options.seed,
+        context_rows=options.context_rows,
+        batch_rows=options.query_rows,
+        local_weights=options.local_weights,
+        allow_remote=allow_remote,
+    )
+    model.train(model.prepare_data(train, cats))
+    return model
 
 
 def _generate(train, cats, options, allow_remote):
     """Bounded rejection sampling. Compare all retained fields, including nulls."""
+    if options.method.startswith("tabpfn-"):
+        model = _tabpfn(train, cats, options, allow_remote)
+        sample = model.generate(options.n_samples)
+        return sample, 0, model.last_activity
     if not options.avoid_matches:
-        return _sample(train, cats, options, allow_remote), 0
+        return _sample(train, cats, options), 0, None
     if len(train.columns) < 2 or train.nunique(dropna=False).gt(1).sum() < 2:
         raise ValueError("至少需要两个有变化的字段才可能过滤整行重合")
     accepted = []
@@ -205,14 +213,14 @@ def _generate(train, cats, options, allow_remote):
     rejected = 0
     batch = options
     for attempt in range(4):
-        candidates = _sample(train, cats, batch, False)
+        candidates = _sample(train, cats, batch)
         matches = row_matches(train, candidates)
         rejected += int(matches.sum())
         keep = candidates.loc[~matches].iloc[:remaining]
         accepted.append(keep)
         remaining -= len(keep)
         if not remaining:
-            return pd.concat(accepted, ignore_index=True), rejected
+            return pd.concat(accepted, ignore_index=True), rejected, None
         batch = options.model_copy(
             update={
                 "n_samples": max(32, min(2 * remaining, options.n_samples)),
@@ -300,16 +308,9 @@ def _prepare(data, options):
 def estimate_hosted(data: pd.DataFrame, options: Options, *, allow_remote=False):
     if options.method != "tabpfn-v4":
         raise ValueError("仅支持 TabPFN-4 托管报价")
-    from tabpfn_generator import TabPFNGenerator
 
     train, cats, _, _ = _prepare(data, options)
-    model = TabPFNGenerator(
-        version="v4",
-        seed=options.seed,
-        context_rows=options.context_rows,
-        allow_remote=allow_remote,
-    )
-    model.train(model.prepare_data(train, cats))
+    model = _tabpfn(train, cats, options, allow_remote)
     return model.estimate(options.n_samples)
 
 
@@ -320,7 +321,7 @@ def synthesize(data: pd.DataFrame, options: Options, *, allow_remote=False) -> p
 
 def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False):
     train, cats, held, split_info = _prepare(data, options)
-    generated, rejected = _generate(train, cats, options, allow_remote)
+    generated, rejected, activity = _generate(train, cats, options, allow_remote)
     report = evaluate(train, generated, cats, reference=held)
     if options.scale:
         report["scale"] = {
@@ -333,6 +334,12 @@ def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False)
         filename, digest = WEIGHTS[options.method]
         report["verified_weights"] = {"file": filename, "sha256": digest}
     report["warnings"] = data_warnings(train, cats)
+    if activity is not None:
+        report["tabpfn_activity"] = activity
+        if not activity["prediction_batches"]:
+            report["warnings"].append(
+                "没有需要条件预测的列。本次未调用 TabPFN 预测，仅复制常量或按经验分布抽样。"
+            )
     singletons = []
     for c in train:
         values = train[c].dropna()

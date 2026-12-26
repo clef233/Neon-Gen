@@ -12,6 +12,7 @@ import pytest
 from neongen import weights
 from neongen.__main__ import main
 from neongen.engine import Options, generate_report
+from neongen.summary import aggregate_report
 from tabpfn_generator import TabPFNGenerator
 
 
@@ -100,8 +101,60 @@ def test_requested_file_is_the_one_passed_to_sdk(local, monkeypatch):
     assert ver == "v3.5" and options["model_path"] == folder / filename
     assert report["verified_weights"] == {"file": filename, "sha256": digest}
     assert report["settings"]["query_rows"] == 4
+    assert report["tabpfn_activity"] == {
+        "context_rows": 20,
+        "fit_calls": 1,
+        "prediction_batches": 4,
+        "predicted_columns": 1,
+        "unmodeled_columns": 1,
+    }
+    brief = aggregate_report(report)
+    report["tabpfn_activity"]["path"] = str(folder)
+    assert aggregate_report(report) == brief
+    assert brief["tabpfn_activity"]["prediction_batches"] == 4
+    assert str(folder) not in json.dumps(brief)
+    del report["tabpfn_activity"]["path"]
     assert str(folder) not in json.dumps(report) and "local_weights" not in report["settings"]
     assert str(folder) not in repr(settings)
+
+
+def test_a_verified_weight_is_not_reported_as_a_prediction(local, monkeypatch, capsys):
+    folder, name, _, _ = local
+    monkeypatch.setitem(sys.modules, "tabpfn", None)
+    path = folder / "private.csv"
+    path.write_text("private_a,private_b,private_c\n0,1,8\n0,2,8\n0,3,8\n")
+    report, summary = folder / "report.json", folder / "summary.json"
+    main(
+        [
+            str(path),
+            "-o",
+            str(folder / "output.xlsx"),
+            "--method",
+            name,
+            "--local-weights",
+            str(folder),
+            "--context-rows",
+            "2",
+            "--report",
+            str(report),
+            "--summary",
+            str(summary),
+        ]
+    )
+    full = json.loads(report.read_text())
+    assert "verified_weights" in full
+    assert full["tabpfn_activity"] == {
+        "context_rows": 2,
+        "fit_calls": 0,
+        "prediction_batches": 0,
+        "predicted_columns": 0,
+        "unmodeled_columns": 3,
+    }
+    assert any("未调用 TabPFN" in line for line in full["warnings"])
+    assert "条件预测 0 列" in capsys.readouterr().out
+    contents = summary.read_text()
+    assert "private_" not in contents and str(folder) not in contents
+    assert json.loads(contents)["tabpfn_activity"] == full["tabpfn_activity"]
 
 
 def test_missing_weight_never_writes_report(tmp_path, capsys):

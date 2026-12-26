@@ -66,6 +66,17 @@ def aggregate_report(report):
             ),
         )
     )
+    if "tabpfn_activity" in report:
+        result["tabpfn_activity"] = _numbers(
+            report["tabpfn_activity"],
+            (
+                "context_rows",
+                "fit_calls",
+                "prediction_batches",
+                "predicted_columns",
+                "unmodeled_columns",
+            ),
+        )
     if "proximity" in report:
         p = report["proximity"]
         result["proximity"] = _numbers(p, ("reference_rows", "query_rows"))
