@@ -129,6 +129,8 @@ print(report["pair_tv"], report["train_match"])
 
 [八份新表的对照](benchmarks/research/TRANSFER_RESULTS.md)中，允许模型选择第二个父节点仅在 80 次原列序切分中触发两次。低频值处理使依赖树的单例值精确重合率从 100% 降至 0.32%，计入邻近数值时仍有 38.61% 重合。不能单靠精确匹配数判断隐私风险。
 
+[四份含缺失的表](benchmarks/research/RESPONSE_RESULTS.md)中，两步均衡 CART 先生成作答状态再预测答案。相对均衡 CART，作答状态 TV 从 0.04577 降至 0.04439，但逐题预测四表都变差，单例作答模式复现率从 32.04% 上升到 36.46%。保留作答诊断，两步生成仅供研究。
+
 以下命令用仓库内的逐次分数核对统计，并导出离线交互报告。打开 HTML 可切换调查和指标、比较同一划分上的两种方法、查看各份历史文件的日期。复算原始实验还需要[对应数据和环境](benchmarks/research/REPRODUCE.md)。
 
 ```bash

@@ -27,6 +27,8 @@ const methods = {
   "balanced-guarded-grouped": "均衡校准 · 低频处理",
   "tree-adaptive-grouped": "自适应树 · 低频处理",
   "two-parent-grouped": "双父节点 · 低频处理",
+  "response-cart": "两步均衡 CART",
+  "response-guarded": "两步均衡 CART · 校准检查",
   "tabpfn-v3.5": "TabPFN 3.5",
   "tabpfn-v3.5-adaptive": "TabPFN 3.5 · 校准",
   "tabpfn-v3.5-fast": "3.5 Fast",
@@ -68,6 +70,11 @@ const metrics = {
   cpu_auc: ["收入预测 AUC", "↑", 4, "", "在候选表上训练 XGBoost，预测真实测试集的收入类别。使用 CPU 版本的 TabSyn 评测网格。"],
   pair_tv: ["平均联合 TV", "↓", 4, "", "各题对联合分布的总变差距离均值。距离为 0 表示分布一致，最大为 1。"],
   holdout_tv: ["留出题对 TV", "↓", 5, "", "合成表与真实留出表的所有列对联合分布平均距离。数值分箱仅在训练集拟合。"],
+  response_tv: ["作答状态 TV", "↓", 6, "", "两列都答、只答第一列、只答第二列、都未答四种状态的分布距离。只看训练中两列各自都出现过空值和非空值的题对。"],
+  answered_tv: ["共同作答时的答案 TV", "↓", 6, "", "训练与留出各至少 20 行同时非空的题对，在共同作答者中比较答案分布。若合成表无人共同作答则记为 1。"],
+  answer_rate_mae: ["共同作答率平均差", "↓", 3, "pp", "对每个题对计算合成和留出表中两列同时非空的比例之差，按绝对值平均，单位为百分点。"],
+  pattern_match: ["作答模式重合率", "≈ 实测", 2, "%", "只看整行的空值位置，统计与任一训练行模式相同的合成行比例。逐次胜负以该次留出行的自然重合为参照。"],
+  singleton_rate: ["单例模式复现率", "↓", 2, "%", "训练中仅一行有此作答模式，合成表中再次出现的比例。同一模式多次出现只计一次。低复现不能保证隐私。"],
   train_tv: ["训练题对 TV", "↓", 5, "", "用训练表作参照。校准直接利用训练题对，低训练误差不能证明泛化。"],
   triple_tv: ["留出三列 TV", "↓", 5, "", "遍历所有不重复的三列组合，比较合成与留出的联合分布。"],
   brier: ["逐题 Brier", "↓", 5, "", "用候选表训练逻辑回归，在留出表预测。轮流预测所有训练中有 2 到 10 个有效选项的题，取概率损失均值。"],
@@ -114,6 +121,10 @@ const transferChoices = surveyChoices({
   all:"8 份调查等权", CPS1988:"工资与教育", catholic:"家庭与学校",
   Fertility2:"生育与就业", charity:"捐赠记录", BudgetFood:"食品支出",
   Kakadu:"国家公园", k401ksubs:"退休储蓄", anes_vote84:"选举参与"
+});
+const responseChoices = surveyChoices({
+  all:"4 份数据等权", STAR:"美国学校跟踪", fertil2:"博茨瓦纳人口与健康",
+  reddit_finance:"网络财务调查", loans_full_schema:"贷款申请"
 });
 const coefficientChoices = surveyChoices({
   all:"6 份调查等权", HealthInsurance:"医疗支出与保险", HI:"保险与工时",
@@ -167,6 +178,16 @@ const scenarios = {
     linked: "用训练集条件互信息和 BIC 决定是否增加第二个父节点。未达到阈值时沿用单父节点。低频处理将不足五次的分类或短量表回答置空，其他数值用分组均值替换。",
     limits: "合并可能加重缺失或产生小数。只展示当前范围内每个划分均有结果的指标，部分可用的项目见完整报告。较低重合不保证匿名。",
     origin: research + "TRANSFER_RESULTS.md"
+  },
+  response: {
+    primary: ["response-cart", "balanced", "response_tv"],
+    label: "作答模式", title: "作答状态与答案分布", choices: responseChoices,
+    metric: ["response_tv", "holdout_tv", "answer_rate_mae", "answered_tv", "brier", "train_match", "pattern_match", "singleton_rate", "seconds"],
+    design: "4 张含空值的表，各做 10 次划分。每次训练与生成各 512 行，留出 1,024 行。STAR 按学校分组，其余按行。仅原列序计算 Brier。",
+    reading: "主比较为两步均衡 CART 减均衡 CART。要求作答状态 TV 平均下降且至少三表改善，同时全题对 TV、Brier 和单例模式复现率的均值都不升。校准版本仅供参考。",
+    linked: "两步法先生成每题是否为空，再根据合成的作答状态与已有答案生成非空值。只用训练行判定列类型，无人工联动。校准可能移动空值。",
+    limits: "作答只指单元格非空。不能单凭空值确定跳题或拒答。四表按空值情况选取，不能代表全部问卷。模式相同也不能认定是同一人。",
+    origin: research + "RESPONSE_RESULTS.md"
   },
   coefficients: {
     primary: ["tree-adaptive", "balanced-guarded", "pooled_holdout"],
@@ -274,11 +295,11 @@ function summarize(values) {
 }
 
 function acrossStudies() {
-  return ["validation","transfer","coefficients","pfn"].includes(selected) && $("scenario").value.startsWith("all-");
+  return Boolean(scenarios[selected].primary) && $("scenario").value.startsWith("all-");
 }
 
-function targetLevel(direction, row) {
-  if (direction === "≈ 实测") return 100 * row.reference_gap;
+function targetLevel(direction, row, key) {
+  if (direction === "≈ 实测") return 100 * (key === "pattern_match" ? row.natural_pattern : row.reference_gap);
   if (direction === "≈ 0.5") return 0.5;
   return direction === "≈ 50%" ? 50 : 0;
 }
@@ -290,8 +311,10 @@ function primarySummary() {
   if (!main || $("scenario").value !== "all-original") return;
   const [candidate, reference, key] = main;
   if (!columns.includes(key)) return;
-  const baseline = new Map(subset.filter(r => r.method === reference).map(r => [r.seed, r[key]]));
-  const changes = subset.filter(r => r.method === candidate).map(r => r[key] - baseline.get(r.seed));
+  const baseline = new Map(subset.filter(r => r.method === reference).map(r => [r.seed, r]));
+  const models = subset.filter(r => r.method === candidate);
+  const difference = metric => models.map(r => r[metric] - baseline.get(r.seed)?.[metric]);
+  const changes = difference(key);
   const total = new Set(subset.map(r => r.seed)).size;
   if (!total || baseline.size !== total || changes.length !== total || !changes.every(Number.isFinite)) return;
   const [title, , , unit] = metrics[key];
@@ -302,6 +325,17 @@ function primarySummary() {
   $("primary-counts").textContent = [-1,0,1].map(sign => signs.filter(x => x === sign).length).join(" / ");
   $("primary-methods").textContent = "主比较为" + methods[candidate] + "相对" + methods[reference] +
     "。按调查等权，误差越低越好。";
+  if (selected === "response") {
+    const checks = ["holdout_tv", "brier", "singleton_rate"];
+    if (checks.every(k => columns.includes(k))) {
+      const increased = checks.filter(k => summarize(difference(k)).mean > 0);
+      const passed = mean < 0 && changes.filter(x => x < 0).length >= 3 && !increased.length;
+      $("primary-methods").textContent += (passed ? "通过" : "未通过") + "预设标准。" +
+        (increased.length ? increased.map(k => metrics[k][0]).join("、") + "上升。" : "");
+    } else {
+      $("primary-methods").textContent += "其余检查缺少完整分数，详见报告。";
+    }
+  }
   panel.hidden = false;
 }
 
@@ -358,7 +392,7 @@ function compare() {
   const key = $("metric").value;
   const [title, direction, decimals, unit] = metrics[key];
   const loss = (x, row) => {
-    const target = targetLevel(direction, row);
+    const target = targetLevel(direction, row, key);
     return direction === "↑" ? -x : Math.abs(x - target);
   };
   const suffix = ["%", "pp"].includes(unit) ? "pp" : unit.startsWith("/") ? " 分" : unit;
@@ -444,7 +478,7 @@ function render() {
     for (const key of columns) info[key] = summarize(data.map(r => display(r[key], key)));
     return {name, info, ...info[metric]};
   });
-  const target = direction === "≈ 实测" ? 100 * summarize(subset.map(r => r.reference_gap)).mean :
+  const target = direction === "≈ 实测" ? summarize(subset.map(r => targetLevel(direction, r, metric))).mean :
     targetLevel(direction);
   const order = x => direction === "↑" ? -x.mean : Math.abs(x.mean - target);
   chart.sort((a, b) => order(a) - order(b));
@@ -492,7 +526,7 @@ function render() {
     for (const k of columns) row.append(el("td", fmt(c.info[k].mean, k), k === metric ? "active" : ""));
   }
   const seeds = [...new Set(subset.map(r => r.seed))].sort((a,b) => a-b);
-  const seedLabel = ["calibration","validation","privacy","transfer","coefficients","pfn"].includes(selected) ? "划分种子" : "随机种子";
+  const seedLabel = scenarios[selected].primary || ["calibration","privacy"].includes(selected) ? "划分种子" : "随机种子";
   $("runs").textContent = acrossStudies() ?
     "每份调查取 10 个划分的平均分。图中范围与标准差按 " + seeds.length + " 份调查计算，未把重复划分当成独立样本。" :
     "每种方法取 " + seeds.length + " 次均值，" + seedLabel + "为 " + seeds.join("、") + "。";
@@ -509,12 +543,18 @@ function calibrationScope() {
   const toggle = $("filtered-only");
   const filtered = active ? subset.filter(r => r.method.endsWith("-filtered")) : [];
   $("filter-controls").hidden = !filtered.length;
-  $("natural").hidden = !active && !["privacy","validation","pfn","transfer","wide","coefficients"].includes(selected);
+  $("natural").hidden = !active && !scenarios[selected].primary && !["privacy","wide"].includes(selected);
   if (!filtered.length) toggle.checked = false;
   const percent = key => (100 * summarize(subset.map(r => r[key])).mean).toFixed(2) + "%";
   if (selected === "wide") {
     $("natural").textContent = "真实训练表与其他州留出表的题对 TV 为 " +
       subset[0].target_holdout_tv.toFixed(5) + "。地区不同，真实数据之间也会存在差异。";
+    return;
+  }
+  if (selected === "response") {
+    $("natural").textContent = "每次用前 512 行真实留出记录对照。整行重合 " + percent("natural_match") +
+      "，作答模式重合 " + percent("natural_pattern") +
+      (subset.every(r => r.natural_singleton != null) ? "，单例模式复现 " + percent("natural_singleton") + "。" : "。部分划分没有单例模式。");
     return;
   }
   if (selected === "transfer") {
@@ -608,7 +648,8 @@ function scope() {
     "当前隐藏联动实验。勾选定向实验后可查看指定字段及结果。" : plan.linked;
   const recent = $("metric").value;
   columns = plan.metric.filter(k => subset.every(r => r[k] != null));
-  missingCoverage(plan.metric.filter(k => !columns.includes(k)));
+  const skipped = k => selected === "response" && k === "brier" && code.endsWith("-permuted");
+  missingCoverage(plan.metric.filter(k => !columns.includes(k) && !skipped(k)));
   primarySummary();
   $("metric").replaceChildren(...columns.map(k => new Option(metrics[k][0], k, false, k === recent)));
   pairOptions();

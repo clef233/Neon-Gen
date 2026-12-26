@@ -113,6 +113,13 @@ def transfer(*, directory=None):
     return _paired(scores, keys, nullable=optional, aggregate=directory is None)
 
 
+def response():
+    from . import response_results
+
+    scores, _ = response_results.archive(RECORDS)
+    return _paired(scores, response_results.METRICS, nullable=response_results.NULLABLE)
+
+
 def coefficients(*, directory=None):
     from . import coefficient_results
 

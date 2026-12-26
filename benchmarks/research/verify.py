@@ -108,9 +108,18 @@ def limited_domain(directory=RECORDS):
 
 def supplements(directory=RECORDS):
     """Require the entire published design, including unavailable measurements."""
-    from . import coefficient_results, schema_results, transfer_results, wide_results
+    from . import (
+        coefficient_results,
+        response_results,
+        schema_results,
+        transfer_results,
+        wide_results,
+    )
 
     transfer, tasks = transfer_results.archive(directory)
+    response, predictions = response_results.archive(directory)
+    means = response_results.means(response)
+    _, response_delta = response_results.comparison(means)
     coefficients, slopes = coefficient_results.archive(directory)
     wide = wide_results.check(pd.read_csv(directory / "wide.csv"))
     changed, controls = schema_results.plan(directory)
@@ -127,6 +136,12 @@ def supplements(directory=RECORDS):
             **sensitivity(studies.brier),
         },
         "wide": (len(wide), int(wide.pairs.iloc[0])),
+        "response": (len(response), len(predictions)),
+        "response_missing_tasks": int(predictions.brier.isna().sum()),
+        "response_tv_difference": (
+            float(response_delta.response_tv) if pd.notna(response_delta.response_tv) else None
+        ),
+        "response_met_rule": response_results.meets_rule(means),
         "transfer": (len(transfer), len(tasks)),
         "transfer_missing_tasks": int(tasks.status.ne("ok").sum()),
         "coefficients": (len(coefficients), len(slopes)),

@@ -17,6 +17,8 @@ python -m benchmarks.research.verify
 
 补充归档还应有[迁移实验](TRANSFER_RESULTS.md) 1,120 条运行和 10,360 个逐题分数、[回归复查](COEFFICIENT_RESULTS.md) 1,080 条运行和 72,000 个斜率误差。二者缺分条件均为零。`python -m benchmarks.research.transfer_results` 和 `python -m benchmarks.research.coefficient_results` 可重算各自主比较。导出报告时可用 `--focus transfer` 或 `--focus coefficients` 直接打开对应页面。
 
+[作答模式与答案](RESPONSE_RESULTS.md)另有 480 条运行，原列序 4,644 个逐题分数，缺分为零。运行 `python -m benchmarks.research.response_results` 核对四表的主比较、校准后比较和两种列序，导出报告时用 `--focus response`。只有原列序计算 Brier。输入侧另可按[补充步骤](SUPPLEMENT.md#6-作答状态和答案分开生成)复核划分、目标与分母。
+
 [企业主调查](WIDE.md)包含 15 个完整条件，每个条件检查 8,385 个列对。`python -m benchmarks.research.wide_results` 从同一份归档输出均值和分种子的配对差值。
 
 `training_import` 为[单独解析训练行的更正值](SCHEMA_RESULTS.md)。旧版完整结果对照保留在顶层。`python -m benchmarks.research.schema_results` 检查更正划分、未变化对照和完整配对，输出两种口径下的变化。

@@ -102,6 +102,33 @@ def test_archived_transfer_and_slope_panels_rebuild_the_predefined_comparisons()
         )
 
 
+def test_response_panel_preserves_coverage_and_equal_weights():
+    from benchmarks.research import response_results as report
+
+    runs, tasks = report.archive()
+    assert (len(runs), len(tasks)) == (480, 4644)
+    assert runs.loc[runs.order == "permuted", "tasks"].eq(0).all()
+    assert not tasks.order.eq("permuted").any()
+    scores = pd.DataFrame(dashboard.response())
+    assert len(scores) == 480 + 4 * 2 * 6
+    assert not {"target", "fields", "generation_seed", "unknown_cells"}.intersection(scores)
+    for order in report.ORDERS:
+        grouped = report.means(runs, order)
+        visible = scores[scores.dataset.eq("all-" + order)]
+        actual = visible.set_index(["label", "method"]).sort_index()
+        pd.testing.assert_frame_equal(
+            grouped,
+            actual[report.METRICS],
+            check_names=False,
+            check_dtype=False,
+            rtol=0,
+            atol=2e-11,
+        )
+        assert actual.index.get_level_values(0).nunique() == 4
+        if order == "permuted":
+            assert actual.brier.isna().all()
+
+
 def test_sbo_keeps_all_public_scores_in_the_right_units():
     from benchmarks.research import wide_results
 

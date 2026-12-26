@@ -114,3 +114,5 @@ benchmark-results.json
 !benchmarks/research/records/wide.csv
 !benchmarks/research/records/schema_validation_runs.csv.gz
 !benchmarks/research/records/schema_validation_tasks.csv.gz
+!benchmarks/research/records/response_runs.csv.gz
+!benchmarks/research/records/response_tasks.csv.gz

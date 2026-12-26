@@ -4,6 +4,8 @@
 
 **独立访问测试集**　可[让另一方保管留出表、先固定全部提交再评分](HOLDOUT.md)。只需要训练表、合成表和留出表，不需要安装生成模型。也可在[一份自己的调查中按组复评](research/TRANSFER.md)。
 
+**更换数据或研究目标**　[八表迁移与低频值](research/TRANSFER_RESULTS.md) · [六表回归系数](research/COEFFICIENT_RESULTS.md) · [四表作答模式与答案](research/RESPONSE_RESULTS.md) · [企业主调查宽表](research/WIDE.md)
+
 **后续实验**　[题对校准与组合检查](CALIBRATION_RESULTS.md)增加了五份调查、ACS 和 Adult 对照。[操作与复现](CALIBRATION_REPRODUCE.md)包含失败记录与新调查的运行方式。下文保留第一轮的设置和成绩。
 
 > **更正与适用范围**　第一轮曾突出展示人为指定题组并过滤的结果。联动会让指定列直接来自同一条训练记录，涉及这些列的指标不能当作模型自行发现关系的证据。这些实验在观察过部分结果后设计，只用于探索。通用比较看未联动的普通和均衡 CART。原始分数全部保留。另见[无联动复评方案](AUDIT_PLAN.md)。

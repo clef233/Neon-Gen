@@ -184,6 +184,7 @@ def render(*, offline=False, directory=SCORES, focus=None, include_pfn=False):
 
         results["validation"] = dashboard.validation()
         results["transfer"] = dashboard.transfer()
+        results["response"] = dashboard.response()
         results["coefficients"] = dashboard.coefficients()
         results["wide"] = dashboard.wide()
         if include_pfn:
