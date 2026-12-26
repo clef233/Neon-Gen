@@ -13,6 +13,9 @@ from .schema import bin_numbers
 _SWEEPS = 8
 _MAX_LEVELS = 64
 _BATCH_CELLS = 524288
+# Per call. Above these limits keep the original per-column streaming path.
+_TABLE_CACHE_BYTES = 48 * 1024**2
+_SUPPORT_CACHE_BYTES = 16 * 1024**2
 
 
 def _encode(train, sample, categories):
@@ -62,7 +65,9 @@ def _counts(data, col, others, offsets):
     for start in range(0, len(data), chunk):
         block = data[start : start + chunk]
         indices = (block[:, col, None] - offsets[col]) * width + block[:, others]
-        counts += np.bincount(indices.ravel(), minlength=size)
+        # Advanced column indexing can produce Fortran-ordered blocks. Integer
+        # counts do not depend on traversal order, so avoid a full layout copy.
+        counts += np.bincount(indices.ravel(order="K"), minlength=size)
     return counts
 
 
@@ -94,9 +99,13 @@ class _FrequentPairs:
             levels[:, i] = self.offsets[-1] + local[exact[:, i]]
             self.offsets.append(self.offsets[-1] + 1 + int(common.sum()))
         self.train, self.sample = levels[:n], levels[n:]
+        self.cache = {} if self.offsets[-1] ** 2 <= _SUPPORT_CACHE_BYTES else None
 
     def prepare(self, col):
         self.offset = self.offsets[col]
+        if self.cache is not None and col in self.cache:
+            self.allowed = self.cache[col]
+            return
         stop = self.offsets[col + 1]
         allowed = np.zeros((stop - self.offset, self.offsets[-1]), dtype=bool)
         allowed[self.train[:, col, None] - self.offset, self.train] = True
@@ -104,6 +113,8 @@ class _FrequentPairs:
         allowed[:, self.offsets[:-1]] = True
         allowed[:, self.offset : stop] = True  # Do not compare a column with itself.
         self.allowed = allowed
+        if self.cache is not None:
+            self.cache[col] = allowed
 
     def permits(self, left, right, col):
         # The two panels use all other columns of the receiving row.
@@ -113,20 +124,40 @@ class _FrequentPairs:
         ].all(axis=1)
 
 
+def _paired_cells(x, y, a, b, dtype):
+    """One contiguous set of cell indices, preserving the proposal summation order."""
+    k = a.shape[1]
+    result = np.empty((len(a), 2 * k), dtype=dtype)
+    np.add(a, x, out=result[:, :k])
+    np.add(b, y, out=result[:, k:])
+    return result
+
+
 def _exchange(syn, raw, positions, known, column, target, observed, current, left, right, support):
     """Apply a disjoint set of swaps only if their combined loss decreases."""
     col, others, offsets = column
     width = offsets[-1]
-    a, b = syn[left][:, others], syn[right][:, others]
+    a = np.take(syn[left], others, axis=1)
+    b = np.take(syn[right], others, axis=1)
     u, v = (
         (syn[left, col, None] - offsets[col]) * width,
         (syn[right, col, None] - offsets[col]) * width,
     )
-    before = np.hstack((u + a, v + b))
-    after = np.hstack((v + a, u + b))
+    dtype = np.int32 if len(current) <= np.iinfo(np.int32).max else np.int64
+    after = _paired_cells(v, u, a, b, dtype)
     same = np.tile(a == b, 2)
     # Avoid introducing any previously unseen *binned pair* in a changed cell.
     valid = np.all((observed[after] > 0) | same, axis=1)
+    if not valid.any():
+        return
+    if valid.sum() * 2 < len(valid):
+        # Sparse tables can invalidate most proposals. Preserve the order of
+        # the remaining ones, including for the subsequent batch-halving step.
+        a, b, u, v = a[valid], b[valid], u[valid], v[valid]
+        after, same = after[valid], same[valid]
+        left, right = left[valid], right[valid]
+        valid = True
+    before = _paired_cells(u, v, a, b, dtype)
     # At fixed totals, decreasing squared root-distance is equivalent to increasing
     # the dot product of square roots. Estimate gains for single proposals first.
     root = np.sqrt(current + 0.5)
@@ -176,6 +207,13 @@ def calibrate_pairs(train, sample, categories, seed, *, guard_pairs=False, targe
     positions = np.tile(np.arange(m, dtype=np.int32)[:, None], (1, d))
     rng = np.random.default_rng([seed, 81])
     batch = max(1, _BATCH_CELLS // d)
+    # Two immutable training tables (int64 counts, float64 targets) and a
+    # symmetric mutable table of synthetic counts. No rows survive this call.
+    width = int(offsets[-1])
+    cache = {}
+    totals = (
+        np.empty((width, width), dtype=np.int64) if 3 * 8 * width**2 <= _TABLE_CACHE_BYTES else None
+    )
     for _ in range(_SWEEPS):
         for col in rng.permutation(d):
             if offsets[col + 1] - offsets[col] < 2:
@@ -186,9 +224,18 @@ def calibrate_pairs(train, sample, categories, seed, *, guard_pairs=False, targe
             if not len(left):
                 continue
             column = (col, np.delete(np.arange(d), col), offsets)
-            observed = _counts(source, *column)
-            current = _counts(syn, *column)
-            target = target_fn(observed, margins, offsets, col, n, m)
+            block = slice(offsets[col], offsets[col + 1])
+            if totals is not None and col in cache:
+                observed, target = cache[col]
+                current = totals[block].reshape(-1)
+            else:
+                observed = _counts(source, *column)
+                current = _counts(syn, *column)
+                target = target_fn(observed, margins, offsets, col, n, m)
+                if totals is not None:
+                    cache[col] = observed, target
+                    totals[block] = current.reshape(-1, width)
+                    current = totals[block].reshape(-1)
             if support is not None:
                 support.prepare(col)
             for start in range(0, len(left), batch):
@@ -206,6 +253,11 @@ def calibrate_pairs(train, sample, categories, seed, *, guard_pairs=False, targe
                     right[chunk],
                     support,
                 )
+            if totals is not None:
+                # Each accepted exchange only changes pairs touching this
+                # column. Mirror its updated counts for later visits. Unvisited
+                # rows are fully initialized from syn on their first use.
+                totals[:, block] = totals[block].T
     return pd.DataFrame(
         {c: sample[c].iloc[positions[:, i]].reset_index(drop=True) for i, c in enumerate(sample)}
     )
