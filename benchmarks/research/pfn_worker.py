@@ -37,7 +37,8 @@ def draw(train, categories, seed, methods):
     yield methods[1], adjusted, elapsed + time.perf_counter() - start
 
 
-def main():
+def guard_local():
+    """Allow the pinned local classifiers, never a credential or a remote model."""
     sys.addaudithook(offline)
     from importlib.metadata import version
 
@@ -57,13 +58,19 @@ def main():
             return
         _audit(event, args)
 
+    sys.addaudithook(guarded)
+    return cache
+
+
+def main():
+    cache = guard_local()
+
     def run(train, cats, seed, methods):
         if methods[0] not in MODELS:
             raise ValueError("Invalid model")
         verified(cache, methods[0])
         yield from draw(train, cats, seed, methods)
 
-    sys.addaudithook(guarded)
     serve([label + suffix for label in MODELS for suffix in ("", "-adaptive")], run)
 
 

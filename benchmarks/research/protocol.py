@@ -159,13 +159,8 @@ def _payload(train, seed, methods):
     return request.getvalue()
 
 
-def isolated(
-    train, seed, shuffle=None, methods=METHODS, *, local_cache=None, extended=False, response=False
-):
-    """One fresh interpreter per split and order. Public inputs and labels stay outside."""
-    ordered = train
-    if shuffle is not None:
-        ordered = train.iloc[:, np.random.default_rng(shuffle).permutation(train.shape[1])]
+def worker_env(local_cache=None):
+    """Start with an allowlist, excluding credentials and dataset locations."""
     env = {
         key: os.environ[key]
         for key in ("PATH", "SYSTEMROOT", "WINDIR", "LD_LIBRARY_PATH")
@@ -178,6 +173,25 @@ def isolated(
         "MKL_NUM_THREADS",
     ):
         env[key] = "1"
+    if local_cache is not None:
+        env.update(
+            TABPFN_MODEL_CACHE_DIR=str(Path(local_cache).resolve()),
+            HF_HUB_OFFLINE="1",
+            TABPFN_DISABLE_TELEMETRY="1",
+            TABPFN_NO_BROWSER="1",
+            DO_NOT_TRACK="1",
+        )
+    return env
+
+
+def isolated(
+    train, seed, shuffle=None, methods=METHODS, *, local_cache=None, extended=False, response=False
+):
+    """One fresh interpreter per split and order. Public inputs and labels stay outside."""
+    ordered = train
+    if shuffle is not None:
+        ordered = train.iloc[:, np.random.default_rng(shuffle).permutation(train.shape[1])]
+    env = worker_env(local_cache)
     entry = "benchmarks.research.worker"
     if response:
         if extended or local_cache is not None:
@@ -189,13 +203,6 @@ def isolated(
         entry = "benchmarks.research.transfer_models"
     if local_cache is not None:
         entry = "benchmarks.research.pfn_worker"
-        env.update(
-            TABPFN_MODEL_CACHE_DIR=str(Path(local_cache).resolve()),
-            HF_HUB_OFFLINE="1",
-            TABPFN_DISABLE_TELEMETRY="1",
-            TABPFN_NO_BROWSER="1",
-            DO_NOT_TRACK="1",
-        )
     # Optional dependencies may initialize writable cache directories at import.
     # Never use the caller's home, credentials or existing study caches.
     with tempfile.TemporaryDirectory() if local_cache is not None else nullcontext() as home:
