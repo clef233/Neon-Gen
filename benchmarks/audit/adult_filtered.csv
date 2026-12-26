@@ -1,0 +1,4 @@
+dataset,method,seed,rows,train_match,shape,trend,quality,cpu_auc
+adult,cart-balanced-filtered,17,32561,0,0.99841733,0.992495962,0.995456646,0.910283145
+adult,cart-balanced-filtered,29,32561,0,0.998355906,0.9925387,0.995447303,0.910805847
+adult,cart-balanced-filtered,43,32561,0,0.998222823,0.992524002,0.995373413,0.906553653

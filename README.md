@@ -4,7 +4,7 @@
 
 当前工作台由 FastAPI 和本地 HTML、CSS、JavaScript 提供。基础安装可在 CPU 上运行，无需 Streamlit、模型权重、外部 API 或前端构建工具。
 
-[评测结果](benchmarks/README.md) · [完整复现步骤](benchmarks/REPRODUCE.md) · [可选模型](docs/models.md) · [示例 CSV](问卷调查数据示例.csv)
+[无联动复评与失败记录](benchmarks/AUDIT_RESULTS.md) · [第一轮评测](benchmarks/README.md) · [复现步骤](benchmarks/REPRODUCE.md) · [可选模型](docs/models.md) · [示例 CSV](问卷调查数据示例.csv)
 
 ![工作台载入项目内置的 9 行演示数据，左侧显示问卷，右侧选择模型和验证方式](docs/workbench.png)
 
@@ -43,7 +43,7 @@ python app.py
 | 逐列独立 | 检查单题分布的对照 | 会破坏题间关系 |
 | CTGAN，可选 | 对照神经网络生成方法 | 需另装 PyTorch，训练时间和内存开销较大 |
 
-CART 高级设置支持**均衡抽样**和**联动抽样**。均衡抽样让同一叶节点内每个训练回答被抽取的次数尽量接近。联动抽样将一组指定字段从同一条记录中取出，例如家庭人数和子女数。联动会同时保留错误和稀有组合，请先清理输入数据。
+CART 高级设置支持**均衡抽样**和**联动抽样**。均衡抽样让同一叶节点内每个训练回答被抽取的次数尽量接近。联动抽样将一组指定字段从同一条记录中取出，例如家庭人数和子女数。联动会同时保留错误和稀有组合，请先清理输入数据。若使用联动，请公开具体字段、选择依据和选择时间。受约束的关系不能用来证明模型能自动学到这些关系。
 
 前四种方法均可过滤与训练记录完全重合的行。只比较保留字段，缺失视为相同，最多尝试四批。如果组合不足，程序会明确失败。过滤可能改变统计关系，也无法识别所有近似记录。**本工具没有差分隐私保证。**
 
@@ -55,7 +55,7 @@ python -m neongen 问卷调查数据示例.csv -o synthetic.xlsx \
 python -m neongen --help
 ```
 
-已有真实问卷时，可组合使用 `--exclude 编号`、`--categorical 性别 地区`、`--holdout 20`、`--scale 题一 题二 题三 --reverse 题二`、`--joint 当前阶层 预期阶层` 及 `--avoid-matches`。显式传入 `--categorical` 时须列出所有保留的分类列。程序拒绝覆盖已有输出。
+已有真实问卷时，可组合使用 `--exclude 编号`、`--categorical 性别 地区`、`--holdout 20`、`--scale 题一 题二 题三 --reverse 题二` 及 `--avoid-matches`。显式传入 `--categorical` 时须列出所有保留的分类列。程序拒绝覆盖已有输出。
 
 ```python
 from pathlib import Path
@@ -76,7 +76,9 @@ print(report["pair_tv"], report["train_match"])
 
 工作台用总变差距离（TV）衡量单题和题对的分布误差，0 表示一致，1 表示没有重叠。分类和不超过 10 种有效取值的数值列用原选项计分，较多取值的数值列按训练集五分位点分箱，缺失单列一类。检查连续数值时还可参考 KS 距离。对数值题，报告同时列出可计算的 Spearman 秩相关。量表 α 只反映内部一致性。
 
-NIST SDNist 2.5、TabSyn 的 Adult 评分流程、CGSS 两年问卷、美国 GSS 和人格量表的详细结果见[实验说明](benchmarks/README.md)。也可导出不需要服务的交互式报告。
+第一轮突出展示过人工指定题组的结果，部分设计参考了已看到的分数。现已单列定向实验，评测页默认隐藏这些配置。后续[无联动复评](benchmarks/AUDIT_RESULTS.md)固定生成器，在两份新调查上比较所有题对，并逐题预测。均衡抽样减小了平均题对误差，但也出现个别任务退步和较高的原记录重合率。可按[复现步骤](benchmarks/AUDIT_REPRODUCE.md)换用自己的 CSV 或 XLSX 进行同样的检查。
+
+NIST SDNist 2.5、TabSyn 的 Adult 评分流程、CGSS 两年问卷、美国 GSS 和人格量表的第一轮结果见[实验说明](benchmarks/README.md)。也可导出第一轮的离线交互报告。
 
 ```bash
 python -m benchmarks.scorecard --output neongen-results.html

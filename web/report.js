@@ -52,8 +52,10 @@ function relationships(r, reference) {
     return;
   }
   note.append("按联合 TV 从大到小排列。数值题对显示 Spearman 秩相关，至少需要 3 个成对的有效回答。");
-  if (r.settings.joint.length) {
-    note.append(el("p", "联动抽样字段　" + r.settings.joint.join("、")));
+  const linked = new Set(r.settings.joint);
+  if (linked.size) {
+    note.append(el("p", "人工联动字段　" + r.settings.joint.join("、")));
+    note.append(el("p", "标为“同条抽取”的题对来自同一条训练记录。请同时检查关闭联动的结果，不能据此判断模型是否自行学到该关系。"));
   }
   if (r.spearman_pairs) {
     note.append(el("p", "秩相关平均绝对误差  " + decimal(r.spearman_mae) +
@@ -68,9 +70,13 @@ function relationships(r, reference) {
   }
   const pairs = el("div");
   container.append(pairs);
-  table(pairs, ["字段一", "字段二", "联合 TV", reference + " ρ", "合成 ρ"],
-    r.pairs.map(p => [p.left, p.right, decimal(p.tv), decimal(p.real_rho), decimal(p.synthetic_rho)]),
-    r.pairs.length, "题对评估");
+  const labels = ["字段一", "字段二", "联合 TV", reference + " ρ", "合成 ρ"];
+  if (linked.size) labels.push("人工约束");
+  table(pairs, labels, r.pairs.map(p => {
+    const values = [p.left, p.right, decimal(p.tv), decimal(p.real_rho), decimal(p.synthetic_rho)];
+    if (linked.size) values.push(linked.has(p.left) && linked.has(p.right) ? "同条抽取" : "—");
+    return values;
+  }), r.pairs.length, "题对评估");
 }
 
 document.querySelectorAll(".analysis .switch button").forEach(button => {
@@ -87,7 +93,11 @@ export function renderReport(data, methodLabel) {
     "分布、题间关系和量表以留出集作参照。按训练集分箱，重合过滤只使用训练集。" :
     "本报告以输入数据作参照，反映样本内拟合程度。可在工作台勾选「留出 20% 验证」。";
   const count = number(r.synthetic_rows);
-  $("run-summary").textContent = methodLabel + (settings.balanced ? "（均衡）" : "") +
+  const tags = [];
+  if (settings.balanced) tags.push("均衡");
+  if (settings.joint.length) tags.push("人工联动");
+  if (settings.avoid_matches) tags.push("整行过滤");
+  $("run-summary").textContent = methodLabel + (tags.length ? "（" + tags.join("、") + "）" : "") +
     " · " + number(r.train_rows) + (held ? " 行训练 · " + number(r.reference_rows) + " 行留出" : " 行输入") +
     " → " + count + " 行合成 · 种子\u00A0" + settings.seed;
   $("warnings").hidden = !r.warnings.length;
@@ -108,7 +118,8 @@ export function renderReport(data, methodLabel) {
   $("results").prepend(el("p", "训练集有 " + number(r.unique_train_rows) + " 条只出现一次的记录，其中 " +
     number(r.unique_matched_rows) + " 条在合成表中再次出现。仅对参与合成的字段进行比较。", "hint"));
   $("chart-tab").click();
-  const prefix = "neongen-" + settings.method + "-" + settings.seed;
+  const prefix = "neongen-synthetic-" + settings.method + (settings.balanced ? "-balanced" : "") +
+    (settings.joint.length ? "-joint" : "") + (settings.avoid_matches ? "-filtered" : "") + "-" + settings.seed;
   $("json").onclick = () => download(new Blob([JSON.stringify(r, null, 2)], {type: "application/json"}), prefix + ".json");
   for (const ext of ["xlsx", "csv"]) {
     $(ext).onclick = () => {

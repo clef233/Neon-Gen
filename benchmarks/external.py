@@ -45,6 +45,7 @@ def main():
             "cart",
             "cart-joint",
             "cart-balanced",
+            "cart-balanced-filtered",
             "cart-balanced-joint",
             "cart-balanced-joint-filtered",
             "chow-liu",

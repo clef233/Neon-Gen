@@ -77,3 +77,10 @@ benchmark-results.json
 !benchmarks/scores/associations.csv
 !benchmarks/scores/gss.csv
 !benchmarks/scores/bfi.csv
+!benchmarks/audit/surveys.csv
+!benchmarks/audit/survey_tasks.csv
+!benchmarks/audit/acs_10.csv
+!benchmarks/audit/acs_filtered.csv
+!benchmarks/audit/crc.csv
+!benchmarks/audit/adult_filtered.csv
+!benchmarks/audit/adult_overlap.csv

@@ -19,6 +19,10 @@
     .inputs label { flex: 1 1 164px; }
     .inputs select { margin-top: 8px; height: 40px; text-overflow: ellipsis; }
     .inputs #sizes { flex: 0 1 142px; }
+    .linked-controls { padding: 14px 0; border-bottom: 1px solid var(--line); }
+    .linked-controls label { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+    .linked-controls input { appearance: auto; width: 16px; height: 16px; padding: 0; accent-color: var(--brand); flex: none; }
+    #linked-note { padding: 10px 12px; background: #fff5e6; color: #775116; font-size: 13px; margin-top: 10px; border-radius: 8px; }
     #metric-name { margin-top: 22px; }
     #caption { margin-top: 8px; line-height: 1.8; }
     .series, .axis { display: grid; grid-template-columns: minmax(160px, 28%) 1fr 100px; gap: 16px; align-items: center; }
@@ -113,7 +117,7 @@
 <main class="wrap">
   <div class="page-heading">
     <div><h1>表格数据合成基准</h1>
-      <p>比较分布、下游任务和原行重合。选择数据集，查看不同随机种子的结果。</p></div>
+      <p>探索性实验的归档分数。默认只比较未指定联动字段的方法，含真实数据参照的实验会另行标出。</p></div>
   </div>
   <noscript>请启用 JavaScript 查看交互式结果。逐次评分也可在项目的 benchmarks/scores 目录查看。</noscript>
   <div id="studies" role="group" aria-label="选择实验"></div>
@@ -123,6 +127,10 @@
         <label id="scenarios">评测范围<select id="scenario"></select></label>
         <label id="sizes">训练行数<select id="size"></select></label>
         <label>比较指标<select id="metric"></select></label>
+      </div>
+      <div class="linked-controls" id="linked-controls" hidden>
+        <label><input type="checkbox" id="with-linked">同时显示人工指定联动字段的定向实验</label>
+        <p id="linked-note" hidden>定向实验会从同一条训练记录抽取指定题组。相应题对的高保真度可能直接来自这条规则，不能据此推断模型会自动保留其他关系。</p>
       </div>
       <div aria-live="polite">
         <h2 id="metric-name"></h2>
@@ -139,7 +147,7 @@
       <p id="design" class="context"></p>
       <h3>如何比较</h3>
       <p id="reading" class="context"></p>
-      <h3>联动字段</h3>
+      <h3 id="link-heading">联动字段</h3>
       <p id="linked" class="context"></p>
       <div class="aside"><strong>解读限制</strong><span id="limits"></span></div>
       <a id="origin" target="_blank" rel="noopener noreferrer">查看来源 ↗</a>
@@ -163,7 +171,7 @@
     <p class="context" id="runs"></p>
     <div class="scroll" tabindex="0"><table aria-label="方法与平均分" id="scores"></table></div>
   </section>
-  <footer>只展示汇总评分。原行重合为零也不代表匿名。重复试验的范围反映本次波动，不能当作总体置信区间。</footer>
+  <footer>仅展示汇总评分，无官方排名。原行重合为零也不代表匿名。重复试验的范围反映本次波动，不能当作总体置信区间。</footer>
 </main>
 <script id="scores-data" type="application/json"><!--SCORES--></script>
 <script src="static/benchmarks.js"></script>

@@ -5,9 +5,23 @@ import csv
 import json
 import tempfile
 from pathlib import Path
+from statistics import mean, stdev
 from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
+
+
+def paired_delta(metric):
+    path = Path(__file__).resolve().parents[1] / "benchmarks/scores/sdnist.csv"
+    with path.open(encoding="utf-8") as source:
+        rows = {
+            (r["seed"], r["method"]): float(r[metric])
+            for r in csv.DictReader(source)
+            if r["dataset"] == "national"
+        }
+    diffs = [rows[seed, "cart-balanced"] - rows[seed, "cart"] for seed in {s for s, _ in rows}]
+    suffix = " 分" if metric == "kmarginal" else "条"
+    return f"{mean(diffs):+.1f}{suffix} ± {stdev(diffs):.1f}"
 
 
 def check_layout(page, name, folder):
@@ -38,6 +52,7 @@ def check_app(browser, url, width, folder):
     expect(page.locator("#bars")).to_contain_text("男")
     page.click('[data-tab="relations"]')
     expect(page.locator("#relations tbody tr")).to_have_count(10)
+    expect(page.locator("#relations")).not_to_contain_text("同条抽取")
     page.click('[data-tab="results"]')
     page.click('#results [aria-label="下一页"]')
     expect(page.locator("#results .table-foot")).to_contain_text("11–20")
@@ -45,6 +60,8 @@ def check_app(browser, url, width, folder):
         for ext in ["json", "csv", "xlsx"]:
             with page.expect_download() as event:
                 page.click("#" + ext)
+            assert event.value.suggested_filename.startswith("neongen-synthetic-")
+            assert "-joint-" not in event.value.suggested_filename
             path = Path(tmp) / f"output.{ext}"
             event.value.save_as(path)
             if ext == "json":
@@ -103,6 +120,18 @@ def check_app(browser, url, width, folder):
     page.click("#run")
     expect(page.locator("#warnings")).to_contain_text("联动")
     expect(page.locator("#run-summary")).to_contain_text("均衡")
+    expect(page.locator("#run-summary")).to_contain_text("人工联动")
+    page.click('[data-tab="relations"]')
+    expect(page.locator("#relations")).to_contain_text("人工联动字段")
+    expect(page.locator("#relations tbody td", has_text="同条抽取")).to_have_count(1)
+    check_layout(page, f"joint-{width}", folder)
+    with page.expect_download() as event:
+        page.click("#json")
+    assert "-balanced-joint-" in event.value.suggested_filename
+    assert set(json.loads(event.value.path().read_text("utf-8"))["settings"]["joint"]) == {
+        "题1",
+        "题2",
+    }
     page.click('[data-tab="results"]')
     expect(page.locator("#results")).to_contain_text("只出现一次")
     page.click("#back")
@@ -116,18 +145,30 @@ def check_app(browser, url, width, folder):
     expect(page.locator("#metrics strong").last).to_have_text("0.0%")
     page.goto(url + "benchmarks")
     expect(page.locator("#metric-name")).to_contain_text("K-Marginal")
-    expect(page.locator("#plot")).to_contain_text("919.4")
-    expect(page.locator("#difference")).to_have_text("+11.0 分 ± 1.4")
+    expect(page.locator("#with-linked")).not_to_be_checked()
+    expect(page.locator("#plot")).not_to_contain_text("联动")
+    expect(page.locator("#candidate")).to_have_value("cart-balanced")
+    expect(page.locator("#difference")).to_have_text(paired_delta("kmarginal"))
     expect(page.locator("#wins")).to_have_text("3 / 0 / 0")
     page.locator("#pair-card summary").click()
     expect(page.locator("#seed-scores tbody tr")).to_have_count(3)
     page.select_option("#metric", "unique_matches")
-    expect(page.locator("#difference")).to_have_text("-86.0条 ± 1.0")
-    expect(page.locator("#wins")).to_have_text("3 / 0 / 0")
+    expect(page.locator("#difference")).to_have_text(paired_delta("unique_matches"))
+    expect(page.locator("#wins")).to_have_text("0 / 0 / 3")
     page.select_option("#metric", "kmarginal")
     check_layout(page, f"benchmarks-{width}", folder)
+    page.check("#with-linked")
+    expect(page.locator("#plot")).to_contain_text("联动")
+    expect(page.locator("#linked-note")).to_be_visible()
     page.click('#studies [value="cgss"]')
     expect(page.locator("#size")).to_have_value("512")
+    expect(page.locator("#metric")).to_have_value("pair_tv")
+    expect(page.locator("#with-linked")).not_to_be_checked()
+    expect(page.locator("#scores")).not_to_contain_text("联动")
+    page.check("#with-linked")
+    page.select_option("#candidate", "cart-balanced-joint-filtered")
+    page.select_option("#metric", "direction_tv")
+    expect(page.locator("#linked")).to_contain_text("A43a")
     expect(page.locator("#wins")).to_have_text("8 / 0 / 2")
     expect(page.locator("#seed-scores tbody tr")).to_have_count(10)
     page.select_option("#baseline", "ctgan")
@@ -140,6 +181,9 @@ def check_app(browser, url, width, folder):
     page.select_option("#metric", "upward_gap")
     expect(page.locator("#plot")).to_contain_text("-4.26pp")
     check_layout(page, f"cgss-{width}", folder)
+    page.uncheck("#with-linked")
+    expect(page.locator("#candidate")).to_have_value("cart-balanced")
+    expect(page.locator("#plot")).not_to_contain_text("联动")
     for study in ["gss", "bfi", "adult", "associations"]:
         page.click(f'#studies [value="{study}"]')
         assert page.locator("#plot .range").count() > 3

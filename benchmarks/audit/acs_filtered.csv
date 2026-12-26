@@ -1,0 +1,4 @@
+dataset,method,seed,rows,train_match,kmarginal,unique_matches,unique_target,age_violations,work_violations,housing_violations
+national,cart-balanced-filtered,17,27253,0,917.866967,0,27159,0,0,3
+national,cart-balanced-filtered,29,27253,0,918.745864,0,27159,0,0,3
+national,cart-balanced-filtered,43,27253,0,918.197206,0,27159,0,0,3

@@ -12,6 +12,7 @@ function el(tag, text, style) {
 const methods = {
   "real": "真实训练集", "bootstrap": "整行重抽样", "cart": "CART", "cart-joint": "CART · 联动",
   "cart-balanced": "均衡 CART", "cart-balanced-joint": "均衡 CART · 联动",
+  "cart-balanced-filtered": "均衡 CART · 过滤",
   "cart-balanced-joint-filtered": "均衡 CART · 联动过滤",
   "cart-nominal": "CART · 按分类", "chow-liu": "Chow–Liu", "copula": "高斯 Copula",
   "independent": "逐列独立", "ctgan": "CTGAN"
@@ -76,7 +77,7 @@ const scenarios = {
   cgss: {
     label: "CGSS · 问卷", title: "中国综合社会调查",
     choices: {"2018-2018":"2018 年内","2021-2021":"2021 年内","2018-2021":"2018 → 2021"},
-    metric: ["direction_tv", ...tv, "ladder_tv", "upward_gap", "fairness_auc", "spearman_mae", ...exposure],
+    metric: [...tv, "direction_tv", "ladder_tv", "upward_gap", "fairness_auc", "spearman_mae", ...exposure],
     design: "2018 和 2021 年共 13 道可对齐的有序题。每次另留 1,024 行。保留缺失，按原始选项计算分布。",
     reading: "年内比较合成误差。跨年用 2018 年样本合成，用 2021 年回答评测，误差也包含两年的样本和时期差异。",
     linked: "当前阶层 A43a 与预期十年后阶层 A43c。联动只约束这一对题。",
@@ -180,7 +181,7 @@ function compare() {
 function pairOptions() {
   const names = [...new Set(subset.map(r => r.method))];
   $("pair-card").hidden = names.length < 2;
-  const initial = names.includes("cart-balanced-joint-filtered") ? "cart-balanced-joint-filtered" : "cart-balanced";
+  const initial = names.includes("cart-balanced") ? "cart-balanced" : names.find(n => n !== "cart");
   for (const id of ["candidate", "baseline"]) {
     const select = $(id);
     const prefer = names.includes(select.value) ? select.value : id === "candidate" ? initial : "cart";
@@ -270,6 +271,18 @@ function scope() {
   $("size").replaceChildren(...sizes.map(n => new Option(n.toLocaleString("zh-CN"), n, false, n === pref)));
   $("size").disabled = sizes.length === 1;
   subset = subset.filter(r => (r.n || r.rows || 4096) === pref);
+  const hasLinked = subset.some(r => r.method.includes("-joint"));
+  const general = subset.filter(r => !r.method.includes("-joint"));
+  const toggle = $("with-linked");
+  $("linked-controls").hidden = !hasLinked;
+  if (toggle.disabled || !hasLinked) toggle.checked = false;
+  toggle.disabled = !general.length;
+  if (toggle.disabled) toggle.checked = true;
+  if (!toggle.checked) subset = general;
+  $("linked-note").hidden = !toggle.checked;
+  $("link-heading").textContent = hasLinked ? "定向实验的人工设定" : "建模方式";
+  $("linked").textContent = hasLinked && !toggle.checked ?
+    "当前隐藏联动实验。勾选定向实验后可查看指定字段及结果。" : plan.linked;
   const recent = $("metric").value;
   columns = plan.metric.filter(k => subset.every(r => r[k] != null));
   $("metric").replaceChildren(...columns.map(k => new Option(metrics[k][0], k, false, k === recent)));
@@ -289,6 +302,7 @@ function choose(name) {
   $("scenario").disabled = Object.keys(plan.choices).length === 1;
   $("size").replaceChildren();
   $("metric").replaceChildren();
+  $("with-linked").checked = false;
   $("candidate").replaceChildren();
   $("baseline").replaceChildren();
   $("dataset").textContent = plan.title;
@@ -305,6 +319,7 @@ for (const [name, plan] of Object.entries(scenarios)) {
   $("studies").append(button);
 }
 $("metric").onchange = render;
+$("with-linked").onchange = scope;
 $("candidate").onchange = $("baseline").onchange = compare;
 $("scenario").onchange = $("size").onchange = scope;
 choose(Object.keys(scores)[0]);
