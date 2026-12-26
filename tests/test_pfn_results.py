@@ -50,6 +50,22 @@ def test_paired_results_include_all_reference_splits_and_targets(control):
         assert (pairs == 0).all().all()
 
 
+def test_singletons_use_complete_surveys_and_keep_denominator_counts(control):
+    runs, _ = examples(control)
+    scores = report.singleton_summary(runs, control[0])
+    assert scores.defined_splits.eq(90).all() and scores.complete_studies.eq(9).all()
+    assert scores.rare_overlap.eq(1).all()
+    assert scores.natural_rare.nunique() == 1
+    # A single unavailable split in one survey removes the whole survey from this mean.
+    cells = runs.loc[runs.rare_overlap.notna() & runs.order.eq("original")].iloc[0]
+    mask = runs.study.eq(cells.study) & runs.method.eq(cells.method) & runs.order.eq(cells.order)
+    runs.loc[mask, "rare_overlap"] = 0
+    runs.loc[mask & runs.split_seed.eq(cells.split_seed), ["rare_overlap", "natural_rare"]] = np.nan
+    partial = report.singleton_summary(runs, control[0]).loc[cells.method]
+    assert partial.defined_splits == 89 and partial.complete_studies == 8
+    assert partial.rare_overlap == 1
+
+
 @pytest.mark.parametrize(
     "table,column,value",
     [

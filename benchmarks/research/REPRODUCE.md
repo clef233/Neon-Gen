@@ -13,6 +13,8 @@ python -m benchmarks.research.verify
 
 应得到开发 864 条与 8,640 项逐题结果、验证 4,320 条与 35,424 项、加噪计数实验 450 条与 5,130 项。核验脚本按开发记录重新选模，分别核对两种列序的逐题平均、唯一键、逐表变化、配对区间和预算上限，另算事后的符号翻转与逐份删除结果。它只验证归档的内部一致性。验证数据生成过程须按下文从头运行。
 
+开发与验证的真实训练参照直接复制训练表。核验还要求同一个划分中，复制表的全部指标和每一道题的预测损失在两种列序下完全一致。若两个题目的分数对调，即使均值相同也会报错。自然重合率、近邻、距离 AUC、新组合和单例值的真实对照都必须在全部方法中一致。有无单例值由训练表决定，不能随候选变化。没有单例值的划分没有对应的重合率。
+
 补充归档还应有[迁移实验](TRANSFER_RESULTS.md) 1,120 条运行和 10,360 个逐题分数、[回归复查](COEFFICIENT_RESULTS.md) 1,080 条运行和 72,000 个斜率误差。二者缺分条件均为零。`python -m benchmarks.research.transfer_results` 和 `python -m benchmarks.research.coefficient_results` 可重算各自主比较。导出报告时可用 `--focus transfer` 或 `--focus coefficients` 直接打开对应页面。
 
 [企业主调查](WIDE.md)包含 15 个完整条件，每个条件检查 8,385 个列对。`python -m benchmarks.research.wide_results` 从同一份归档输出均值和分种子的配对差值。

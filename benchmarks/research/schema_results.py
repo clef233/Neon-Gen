@@ -182,6 +182,7 @@ def main():
                 table, differences = pfn_results.compare(scores, reference, order)
                 print(name, order)
                 print(table.groupby("method").mean().round(6).to_string())
+                print(pfn_results.singleton_summary(scores, reference, order).round(6).to_string())
                 print(differences.round(7).to_string())
                 print(table.brier.unstack().round(6).to_string())
 

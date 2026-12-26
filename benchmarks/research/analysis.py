@@ -55,6 +55,7 @@ def collect(root, *, dev):
 
 def validate_records(runs, tasks, *, dev):
     _check(runs, dev)
+    _check_controls(runs, tasks)
     if not tasks.brier.dropna().between(0, 1).all() or tasks.target.isna().any():
         raise ValueError("Invalid outcome")
     if tasks.duplicated([*KEY, "target"]).any():
@@ -72,6 +73,40 @@ def validate_records(runs, tasks, *, dev):
     counts = tasks.groupby(["study", "split_seed", "target"]).size()
     if not counts.eq(len(METHODS) * 2).all():
         raise ValueError("Inconsistent target sets")
+
+
+def _check_controls(runs, tasks):
+    """Validate the unmodified real-table reference and its denominators before pooling."""
+    controls = ["natural_match", "natural_nearest", "natural_auc", "natural_rare", "natural_unseen"]
+    distances = ["distance_to_train", "distance_to_held"]
+    for col in [*controls, *distances, "rare_overlap"]:
+        values = runs[col].dropna() if col in ("natural_rare", "rare_overlap") else runs[col]
+        if not values.between(0, 1).all():
+            raise ValueError(f"Invalid {col}")
+    # A singleton denominator belongs to the split, not to a particular method.
+    split = ["study", "split_seed"]
+    counts = runs.groupby(split)[controls].nunique(dropna=False)
+    same_mask = runs.natural_rare.isna().equals(runs.rare_overlap.isna())
+    if counts.ne(1).any().any() or not same_mask:
+        raise ValueError("Inconsistent real-data controls or singleton coverage")
+    real = runs.method == "real"
+    zeros = ["seconds", "train_tv", "distance_to_train", "unseen_common"]
+    if (
+        not np.isfinite(runs.seconds).all()
+        or not runs.seconds[~real].gt(0).all()
+        or not runs.loc[real, zeros].eq(0).all().all()
+        or not runs.loc[real, "train_match"].eq(1).all()
+        or not runs.loc[real, "rare_overlap"].dropna().eq(1).all()
+    ):
+        raise ValueError("Invalid real-training reference or duration")
+    if not runs.status.eq("ok").equals(runs.brier.notna()):
+        raise ValueError("Cannot assign a mean to incomplete tasks")
+    # Reordering the generator input cannot change an identity copy or its predictions.
+    copied = runs.loc[real].drop(columns="order")
+    losses = tasks.loc[tasks.method == "real"]
+    repeated = losses.groupby([*split, "target"]).brier.nunique(dropna=False)
+    if copied.groupby(split).nunique(dropna=False).ne(1).any().any() or not repeated.eq(1).all():
+        raise ValueError("Real-training control changed across column orders")
 
 
 def select(runs):

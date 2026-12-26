@@ -191,6 +191,24 @@ def compare(runs, reference, order="original"):
     return table, pd.DataFrame.from_dict(rows, orient="index")
 
 
+def singleton_summary(runs, reference, order="original"):
+    """Split coverage and survey-weighted rates. Never use zero for no singleton."""
+    if order not in analysis.ORDERS:
+        raise ValueError("Unexpected column order")
+    both = pd.concat([reference, runs], ignore_index=True)
+    selected = both[both.order == order]
+    keys = ["study", "method"]
+    rates = selected.groupby(keys)[["rare_overlap", "natural_rare"]]
+    count = rates.count()
+    if not rates.size().eq(10).all() or not count.rare_overlap.equals(count.natural_rare):
+        raise ValueError("Inconsistent singleton coverage")
+    complete = count.rare_overlap.eq(10)
+    means = rates.mean().where(complete).groupby("method").mean()
+    means["complete_studies"] = complete.groupby("method").sum()
+    means["defined_splits"] = count.groupby("method").rare_overlap.sum()
+    return means
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -226,6 +244,7 @@ def main():
     for order in analysis.ORDERS:
         table, delta = compare(runs, reference, order)
         print(order, table.groupby("method").mean().round(6).to_string(), sep="\n")
+        print(singleton_summary(runs, reference, order).round(6).to_string())
         print(delta.round(6).to_string())
         print(table.brier.unstack().round(6).to_string())
 

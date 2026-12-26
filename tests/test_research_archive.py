@@ -34,6 +34,38 @@ def test_every_opendp_control_budget_and_target():
     assert verify.limited_domain() == (450, 5130)
 
 
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("natural_auc", 1.5),
+        ("natural_unseen", float("nan")),
+        ("distance_to_held", -0.2),
+        ("seconds", 0.1),
+        ("train_match", 0.9),
+        ("train_tv", 0.3),
+        ("rare_overlap", 0.5),
+        ("holdout_tv", 0.9),
+    ],
+)
+def test_invalid_real_reference_is_rejected_even_outside_the_selected_metrics(field, value):
+    dev = pd.read_csv(verify.RECORDS / "development.csv.gz")
+    tasks = pd.read_csv(verify.RECORDS / "development_tasks.csv.gz")
+    dev.loc[dev[dev.method == "real"].index[0], field] = value
+    with pytest.raises(ValueError):
+        analysis.validate_records(dev, tasks, dev=True)
+
+
+def test_real_target_loss_cannot_change_even_if_its_mean_is_preserved():
+    dev = pd.read_csv(verify.RECORDS / "development.csv.gz")
+    tasks = pd.read_csv(verify.RECORDS / "development_tasks.csv.gz")
+    ids = tasks[tasks.method == "real"].index[:2]
+    pair = tasks.loc[ids, "brier"]
+    assert pair.nunique() == 2
+    tasks.loc[ids, "brier"] = pair.to_numpy()[::-1]
+    with pytest.raises(ValueError, match="column orders"):
+        analysis.validate_records(dev, tasks, dev=True)
+
+
 def test_archived_transfer_and_slope_panels_rebuild_the_predefined_comparisons():
     from benchmarks.research import coefficient_results, transfer_results
 
