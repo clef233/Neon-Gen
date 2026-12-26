@@ -6,6 +6,7 @@
 
 - **CART** 从第一列的经验分布抽样。后续每列以先前列为特征，分类用决策树分类器，数值用回归树。分类输入做独热编码，存在缺失的数值同时提供标准化值和缺失指示。预测叶节点后从该叶内抽取一条真实回答。默认叶节点下限为 `min(12, max(2, n // 10))`，可用 `--min-leaf` 修改。输入列顺序会影响结果。相关方法见 [synthpop](https://doi.org/10.18637/jss.v074.i11)。
 - **均衡 CART** 加上 `--balanced` 后，先打乱每个叶节点的训练行，再循环分配给打乱后的查询。每个叶内各条训练行被抽到的次数最多相差一。第一列同样处理。若某些叶节点的合成查询数和真实样本数不同，整列比例仍可能改变。
+- **自适应依赖树** 用 `--method tree-adaptive`。只看训练数据，根据偏差修正的归一化互信息构造最大生成树，按父节点分组均衡抽样，再依照每个列联表的信号和抽样噪声进行收缩校准。自动检查常见取值对，不能保证问卷逻辑。生成量等于训练量且未过滤时，每列保留所有训练值及其频次，单例值也会留下。见[方法与限制](../benchmarks/research/METHODS.md)和[验证结果](../benchmarks/research/RESULTS.md)。
 - **题对校准** 加上 `--calibrate` 后，在合成表列内交换答案。对所有列对拟合收缩后的训练列联表，保留初始合成表的单列值。拒绝新形成的整行训练匹配，已有重合仍可能保留。可选 `--guard-pairs` 检查分箱前的常见值对，限制每项在训练中至少出现 `max(12, ceil(n / 512))` 次的新组合。过滤在校准后执行，会再改变分布。详见[原理](../benchmarks/CALIBRATION_METHOD.md)及[复评](../benchmarks/CALIBRATION_RESULTS.md)。
 - **联动 CART** 加上 `--joint 列一 列二` 后，在指定字段第一次出现的位置拟合一棵多输出回归树。分裂依据为组内独热、标准化数值和缺失指示的平方误差。统一抽取一条供体记录，再按原始列顺序输出。支持一组不重复字段，至少保留一列在组外。只有输入本身满足规则，才能保证该组内规则继续成立。
 - **Chow–Liu** 用经验互信息求最大生成树，以首列为根。类别原样保留，超过十个有效取值的数值列按训练分位数分箱。根据父节点的取值或分箱抽取子节点的真实回答。参见 [Chow 与 Liu 的树分布近似](https://doi.org/10.1109/TIT.1968.1054142)。
@@ -46,7 +47,17 @@ python -m neongen 问卷调查数据示例.csv -o local-pfn.csv \
 
 权重须另行准备。使用前请核对 [Prior Labs 官方仓库与许可](https://huggingface.co/Prior-Labs/tabpfn_3_5)，由使用者决定是否接受。3.5 的非商业条款限制生产和托管用途。本项目只提供本地研究入口。可将已获授权的权重按原文件名放在 `TABPFN_MODEL_CACHE_DIR`。缺少权重时 SDK 可能发起网络请求，离线运算前请先准备缓存并检查 SDK 遥测设置。
 
-[历史实验记录及权重校验值](https://github.com/clef233/Neon-Gen/blob/c54c5a359c21a85243a9890d0de26817328f64bd/benchmarks/README.md)来自先前的 CPU 实验分支。当前对照未重新下载权重。
+**Built with PriorLabs-TabPFN**。本轮[配对实验](../benchmarks/research/PFN_PLAN.md)重新取得并校验 3.5 标准与 Fast 的本地分类权重。两者用相同的 512 行上下文与 512 行查询批量。v2 只用于小型人造表的接口检查，不计入本轮成绩。较早的[历史实验记录](https://github.com/clef233/Neon-Gen/blob/c54c5a359c21a85243a9890d0de26817328f64bd/benchmarks/README.md)另存。
+
+如果已按许可在本机准备好这两个文件，可先核对版本。下例为 Bash。
+
+```bash
+export TABPFN_MODEL_CACHE_DIR=/path/to/local/weights
+export TABPFN_DISABLE_TELEMETRY=1 TABPFN_NO_BROWSER=1 HF_HUB_OFFLINE=1
+python -c 'import os, pathlib; from benchmarks.research.pfn_worker import MODELS, verified; print([verified(pathlib.Path(os.environ["TABPFN_MODEL_CACHE_DIR"]), key).name for key in MODELS])'
+```
+
+专用评测程序还在独立进程限制网络访问。一般命令行的环境开关无法代替系统级断网。
 
 ### 可选 TabPFN-4 托管接口
 

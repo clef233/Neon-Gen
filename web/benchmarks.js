@@ -2,6 +2,7 @@
 
 const $ = id => document.getElementById(id);
 const scores = JSON.parse($("scores-data").textContent);
+const crc = JSON.parse($("history-data").textContent);
 function el(tag, text, style) {
   const node = document.createElement(tag);
   if (text != null) node.textContent = text;
@@ -18,8 +19,19 @@ const methods = {
   "cart-balanced-calibrated-guarded": "均衡校准 · 组合检查",
   "cart-balanced-joint-filtered": "均衡 CART · 联动过滤",
   "cart-nominal": "CART · 按分类", "chow-liu": "Chow–Liu", "copula": "高斯 Copula",
-  "independent": "逐列独立", "ctgan": "CTGAN"
+  "independent": "逐列独立", "ctgan": "CTGAN",
+  "balanced-calibrated": "均衡 CART · 仅校准",
+  "tree-adaptive": "自适应依赖树",
+  "independent-e1": "加噪单列 · ε 1", "independent-e4": "加噪单列 · ε 4",
+  "chain-e1": "固定链 · ε 1", "chain-e4": "固定链 · ε 4",
+  "learned-e1": "加噪依赖树 · ε 1", "learned-e4": "加噪依赖树 · ε 4"
 };
+const families = {shuffle:"独立打乱", balanced:"均衡 CART", tree:"依赖树", forest:"极端随机树", masked:"掩码网络"};
+for (const [id, name] of Object.entries(families)) {
+  methods[id] = name;
+  methods[id + "-guarded"] = name + " · 校准检查";
+  if (id !== "tree") methods[id + "-adaptive"] = name + " · 自适应";
+}
 
 // Display label, desired direction, decimal places, unit and explanation.
 const metrics = {
@@ -50,6 +62,8 @@ const metrics = {
   tstr_auc: ["已婚预测 AUC", "↑", 4, "", "用其余八列训练逻辑回归，在真实留出集上预测是否已婚。训练与测试均排除婚姻状况未答者。"],
   alpha_mae: ["量表 α 误差", "↓", 4, "", "按反向题计分后，每个五题分量表用完整回答计算 Cronbach α。取五个量表绝对差的均值。"],
   nearest_train: ["更接近训练集的比例", "≈ 50%", 2, "%", "与等量的训练、留出行比较最近距离，平局各半。高于 50% 提示偏近训练集，不能判定重识别。"],
+  distance_auc: ["距离判别 AUC", "≈ 0.5", 5, "", "按每个真实查询到最近合成行的负距离区分训练与留出记录。接近 0.5 只表示这一诊断难以区分。"],
+  rare_overlap: ["单例值保留率", "↓", 2, "%", "训练中只出现一次的非空取值，有多少能在合成表同一字段找到。仅在全部配对均有单例值时展示。"],
   adjusted_pp_error: ["调整后关联误差", "↓", 2, "pp", "线性概率模型中信任系数与真实留出集系数的绝对差。控制健康、上网频率、当前阶层和家庭经济状况。"],
   gap_pp_error: ["未调整关联误差", "↓", 2, "pp", "比较同意多数人可信与其余回答者的公平感比例差，再计算与留出集之差的绝对值。"],
   fair_rate_pp_error: ["公平感比例误差", "↓", 2, "pp", "完整回答中 A35 选 4 或 5 的比例与真实留出集比例的绝对差。"],
@@ -62,6 +76,16 @@ const exposure = ["train_match", "nearest_train"];
 const held = "每次从同一波次另留 1,024 行，生成行数与训练行数相同。不同种子的抽样可能重叠。";
 const cgssOrigin = "https://cgss.ruc.edu.cn/";
 const noGroup = "该实验未指定联动组。数值题按顺序建模，分类对照按选项建模。";
+const research = "https://github.com/clef233/Neon-Gen/blob/feat/neongen-lab/benchmarks/research/";
+const validationChoices = Object.fromEntries(Object.entries({
+  all: "12 份调查等权", Benefits:"失业保险", CES11:"加拿大选举", ESS9GB:"移民态度",
+  HMDA:"住房贷款", MathPlacement:"数学分班", VietNamH:"家庭支出",
+  anes_prochoice:"选举与态度", mm_nhis:"健康访谈", pew_energy_2018:"能源态度",
+  smoking:"英国吸烟调查", stackoverflow:"职业调查", yrbss:"青少年行为"
+}).flatMap(([id, label]) => {
+  const title = id === "all" ? label : label + " (" + id + ")";
+  return [[id+"-original",title+" · 原列序"], [id+"-permuted",title+" · 随机列序"]];
+}));
 const scenarios = {
   sdnist: {
     label: "NIST · ACS", title: "美国社区调查",
@@ -81,6 +105,25 @@ const scenarios = {
     linked: "联动组为学历与学历数字编码。过滤单独控制，无联动实验也可开启整行过滤。",
     limits: "CPU 预测对照与上游 GPU 配置不同。高分布分数不能保证预测有效，未重跑 TabSyn 模型。",
     origin: "https://github.com/amazon-science/tabsyn"
+  },
+  validation: {
+    label: "跨调查验证", title: "12 份调查的模型比较", choices: validationChoices,
+    metric: ["brier", "holdout_tv", "triple_tv", "train_tv", ...exposure, "distance_auc", "unseen_common", "rare_overlap"],
+    design: "在另外 4 份调查上选择并冻结候选。每份验证表做 10 次划分，训练与生成各 512 行，真实留出 1,024 行。",
+    reading: "主比较为自适应依赖树和均衡 CART 加校准检查。先在每份表内平均各划分，再对调查等权平均。其余方法仅作补充比较。",
+    linked: "只传编号后的训练值和类型，所有列轮流参与。每次生成完成后才确定可预测的目标。无指定联动。",
+    limits: "不是第三方盲测。依赖树在存在单例值的 90 个原列序划分中保留了全部单例值。整行重合较低也不能保证匿名。",
+    origin: research + "RESULTS.md"
+  },
+  privacy: {
+    label: "有限选项与隐私", title: "GSS 加噪计数实验",
+    choices: {gss_abortion:"7 道二元态度题",gss_spending:"18 道支出态度题"},
+    metric: ["holdout_tv", "brier", "triple_tv", "train_match"],
+    design: "每个规模 10 次划分，留出 1,024 行。带 ε 的方法使用 OpenDP，其他方法为不加噪参照。每次拟合重新加噪。",
+    reading: "先固定规模，再比较同一 ε 的不同方法。即使是真实留出行，短选项问卷也很容易与训练行完全重合。",
+    linked: "已知公开选项、人数和字段，一人一行。隐私预算仅覆盖在替换一行定义下的单次拟合。ε 越大保护越弱。",
+    limits: "重复拟合、精确评分和整次实验不受单次 ε 保护。这组公开多次实验不能作为保密数据的发布流程。",
+    origin: research + "PRIVACY.md"
   },
   calibration: {
     label: "题对校准", title: "调查留出复评",
@@ -157,12 +200,71 @@ function summarize(values) {
   return {mean, std, min: Math.min(...values), max: Math.max(...values)};
 }
 
+function acrossStudies() {
+  return selected === "validation" && $("scenario").value.startsWith("all-");
+}
+
+function targetLevel(direction, row) {
+  if (direction === "≈ 实测") return 100 * row.reference_gap;
+  if (direction === "≈ 0.5") return 0.5;
+  return direction === "≈ 50%" ? 50 : 0;
+}
+
+function primarySummary() {
+  $("study-summary").hidden = selected !== "validation" || $("scenario").value !== "all-original";
+  if ($("study-summary").hidden) return;
+  const baseline = new Map(subset.filter(r => r.method === "balanced-guarded").map(r => [r.seed, r.brier]));
+  const changes = subset.filter(r => r.method === "tree-adaptive").map(r => r.brier - baseline.get(r.seed));
+  $("primary-gap").textContent = summarize(changes).mean.toFixed(6);
+  $("primary-counts").textContent = [-1,0,1].map(sign => changes.filter(x => Math.sign(x) === sign).length).join(" / ");
+}
+
+function historicalComparison() {
+  const panel = $("history");
+  panel.hidden = !crc.length || selected !== "sdnist" || $("scenario").value !== "national";
+  if (panel.hidden) return;
+  const options = $("history-method");
+  if (!options.length) {
+    const labels = new Set(subset.filter(r => !r.method.includes("joint")).map(r => r.method));
+    const preferred = "cart-balanced-calibrated-guarded";
+    options.replaceChildren(...[...labels].map(k => new Option(methods[k] || k, k, false, k === preferred)));
+  }
+  const runs = subset.filter(r => r.method === options.value);
+  const local = {
+    own: true, team: "Neon-Gen", algorithm: methods[options.value], variant:"三个种子均值",
+    submitted: "2026-12-26", privacy:"non_dp", rows:runs[0].rows,
+    kmarginal:summarize(runs.map(r => r.kmarginal)).mean,
+    unique_matches:summarize(runs.map(r => r.unique_matches)).mean
+  };
+  const cohort = crc.filter(r => $("history-cohort").value === "full" ||
+    (r.privacy === "non_dp" && r.rows === local.rows));
+  const rank = 1 + cohort.filter(r => r.kmarginal > local.kmarginal).length;
+  $("history-summary").textContent = local.algorithm + "　" + local.kmarginal.toFixed(2) +
+    " 分 · " + rank + " / " + (cohort.length + 1) + "（本地）";
+  const table = $("history-table");
+  table.replaceChildren();
+  const header = table.createTHead().insertRow();
+  for (const title of ["位置","日期","团队与配置","分数","唯一匹配","行数","隐私类别"]) header.append(el("th", title));
+  const body = table.createTBody();
+  const rows = [local, ...cohort].sort((a,b) => b.kmarginal - a.kmarginal);
+  const privacy = {dp:"差分隐私", sdc:"统计披露控制", non_dp:"非差分隐私"};
+  for (const row of rows) {
+    const tr = body.insertRow();
+    if (row.own) tr.className = "own";
+    const label = [row.team, row.algorithm || row.library, row.variant].filter(Boolean).join(" · ");
+    const level = privacy[row.privacy] + (row.epsilon ? " ε " + row.epsilon : "");
+    const position = 1 + rows.filter(r => r.kmarginal > row.kmarginal).length;
+    for (const s of [position,row.submitted,label,row.kmarginal.toFixed(3),
+      row.unique_matches.toFixed(row.own ? 2 : 0),row.rows.toLocaleString("zh-CN"),level]) tr.append(el("td", s));
+  }
+}
+
 function compare() {
   if ($("pair-card").hidden) return;
   const key = $("metric").value;
   const [title, direction, decimals, unit] = metrics[key];
   const loss = (x, row) => {
-    const target = direction === "≈ 实测" ? 100 * row.reference_gap : direction === "≈ 50%" ? 50 : 0;
+    const target = targetLevel(direction, row);
     return direction === "↑" ? -x : Math.abs(x - target);
   };
   const suffix = ["%", "pp"].includes(unit) ? "pp" : unit.startsWith("/") ? " 分" : unit;
@@ -176,8 +278,11 @@ function compare() {
   const table = $("seed-scores");
   table.replaceChildren();
   const header = table.createTHead().insertRow();
-  const names = ["种子", methods[candidate] || candidate, methods[baseline.value] || baseline.value, "候选 − 参照"];
-  for (const [i, label] of ["种子", "候选", "参照", "差值"].entries()) {
+  const unitName = acrossStudies() ? "调查" : "种子";
+  $("pair-detail").textContent = acrossStudies() ? "查看每份调查的平均分" : "查看每个种子的得分";
+  table.setAttribute("aria-label", "相同" + unitName + "下的得分与差值");
+  const names = [unitName, methods[candidate] || candidate, methods[baseline.value] || baseline.value, "候选 − 参照"];
+  for (const [i, label] of [unitName, "候选", "参照", "差值"].entries()) {
     const th = el("th");
     th.append(el("span", names[i]), el("span", label, "compact-label"));
     header.append(th);
@@ -188,7 +293,7 @@ function compare() {
     const a = display(row[key], key), b = reference.get(row.seed);
     const advantage = loss(b, row) - loss(a, row);
     wins[Math.abs(advantage) < 1e-12 ? 1 : advantage > 0 ? 0 : 2]++;
-    body.insertRow().append(el("td", row.seed), el("td", fmt(a, key)), el("td", fmt(b, key)), el("td", delta(a - b)));
+    body.insertRow().append(el("td", row.label || row.seed), el("td", fmt(a, key)), el("td", fmt(b, key)), el("td", delta(a - b)));
     return a - b;
   });
   $("pair-metric").textContent = title + " " + direction;
@@ -196,7 +301,7 @@ function compare() {
   const {mean, std} = summarize(diffs);
   $("difference").textContent = delta(mean) + (std == null ? "" : " ± " + std.toFixed(decimals));
   const better = direction === "↑" ? "越高" : direction === "↓" ? "越低" : "越接近 " + direction.slice(2);
-  $("pair-note").textContent = "按相同种子计算候选减参照，" + title + better + "越好。" +
+  $("pair-note").textContent = "按相同" + unitName + "计算候选减参照，" + title + better + "越好。" +
     (suffix === "pp" ? "差值单位为百分点。" : "") +
     "按舍入前的得分比较，结果仅作描述。";
 }
@@ -206,6 +311,13 @@ function pairOptions() {
   $("pair-card").hidden = names.length < 2;
   let initial = names.includes("cart-balanced") ? "cart-balanced" : names.find(n => n !== "cart");
   let reference = "cart";
+  if (selected === "validation") {
+    initial = "tree-adaptive";
+    reference = "balanced-guarded";
+  } else if (selected === "privacy") {
+    initial = "learned-e1";
+    reference = "chain-e1";
+  }
   if (selected === "calibration") {
     const guarded = names.includes("cart-balanced-calibrated-guarded");
     const suffix = $("filtered-only").checked ? "-filtered" : "";
@@ -236,7 +348,7 @@ function render() {
     return {name, info, ...info[metric]};
   });
   const target = direction === "≈ 实测" ? 100 * summarize(subset.map(r => r.reference_gap)).mean :
-    direction === "≈ 50%" ? 50 : 0;
+    targetLevel(direction);
   const order = x => direction === "↑" ? -x.mean : Math.abs(x.mean - target);
   chart.sort((a, b) => order(a) - order(b));
   $("real-key").hidden = !groups.has("real");
@@ -283,8 +395,10 @@ function render() {
     for (const k of columns) row.append(el("td", fmt(c.info[k].mean, k), k === metric ? "active" : ""));
   }
   const seeds = [...new Set(subset.map(r => r.seed))].sort((a,b) => a-b);
-  const seedLabel = selected === "calibration" ? "划分种子" : "随机种子";
-  $("runs").textContent = "每种方法取 " + seeds.length + " 次均值，" + seedLabel + "为 " + seeds.join("、") + "。";
+  const seedLabel = ["calibration","validation","privacy"].includes(selected) ? "划分种子" : "随机种子";
+  $("runs").textContent = acrossStudies() ?
+    "每份调查取 10 个划分的平均分。图中范围与标准差按 12 份调查计算，未把重复划分当成独立样本。" :
+    "每种方法取 " + seeds.length + " 次均值，" + seedLabel + "为 " + seeds.join("、") + "。";
   compare();
 }
 
@@ -298,8 +412,18 @@ function calibrationScope() {
   const toggle = $("filtered-only");
   const filtered = active ? subset.filter(r => r.method.endsWith("-filtered")) : [];
   $("filter-controls").hidden = !filtered.length;
-  $("natural").hidden = !active;
+  $("natural").hidden = !active && !["privacy","validation"].includes(selected);
   if (!filtered.length) toggle.checked = false;
+  const percent = key => (100 * summarize(subset.map(r => r[key])).mean).toFixed(2) + "%";
+  if (selected === "privacy") {
+    $("natural").textContent = "真实留出行与训练表自然重合 " + percent("natural_match") + "。各 ε 对应单次拟合，未加噪参照没有隐私预算。";
+    return;
+  }
+  if (selected === "validation") {
+    $("natural").textContent = "真实留出对照　整行重合 " + percent("natural_match") +
+      "，更接近训练集 " + percent("natural_nearest") + "，含新组合的行 " + percent("reference_gap") + "。";
+    return;
+  }
   if (!active) return;
   const failures = filtered.filter(r => r.status !== "ok");
   const excluded = new Set(failures.map(r => r.seed));
@@ -309,7 +433,6 @@ function calibrationScope() {
   $("filter-note").textContent = "两种过滤方法共同成功 " + paired.length / 2 + " 次。" +
     (failures.length ? "失败划分已从过滤比较排除。" + failures.map(r => methods[r.method] + " " + r.seed).join("、") : "");
   subset = toggle.checked ? paired : subset.filter(r => !r.method.endsWith("-filtered"));
-  const percent = key => (100 * summarize(subset.map(r => r[key])).mean).toFixed(2) + "%";
   $("natural").textContent = "真实留出对照　整行重合 " + percent("natural_match") +
     "，更接近训练集 " + percent("natural_nearest") +
     (subset[0].reference_gap == null ? "" : "，含新组合的行 " + percent("reference_gap")) + "。";
@@ -326,6 +449,7 @@ function scope() {
   $("size").disabled = sizes.length === 1;
   subset = subset.filter(r => (r.n || r.rows || 4096) === pref);
   calibrationScope();
+  primarySummary();
   const hasLinked = subset.some(r => r.method.includes("-joint"));
   const general = subset.filter(r => !r.method.includes("-joint"));
   const toggle = $("with-linked");
@@ -334,6 +458,7 @@ function scope() {
   toggle.disabled = !general.length;
   if (toggle.disabled) toggle.checked = true;
   if (!toggle.checked) subset = general;
+  historicalComparison();
   $("linked-note").hidden = !toggle.checked;
   $("link-heading").textContent = hasLinked ? "定向实验的人工设定" : "建模方式";
   $("linked").textContent = hasLinked && !toggle.checked ?
@@ -375,6 +500,7 @@ for (const [name, plan] of Object.entries(scenarios)) {
   $("studies").append(button);
 }
 $("metric").onchange = render;
+$("history-method").onchange = $("history-cohort").onchange = historicalComparison;
 $("with-linked").onchange = scope;
 $("filtered-only").onchange = scope;
 $("candidate").onchange = $("baseline").onchange = compare;

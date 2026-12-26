@@ -5,7 +5,7 @@ from itertools import product
 import pandas as pd
 import pytest
 
-from benchmarks.research import analysis, history, verify
+from benchmarks.research import analysis, dashboard, history, verify
 
 
 def test_recreate_selection_bootstrap_and_outcomes():
@@ -61,3 +61,17 @@ def test_dated_reference_preserves_the_42_rechecks_and_two_comparison_sets():
     assert (len(equal), len(full)) == (18, 36)
     assert pd.to_datetime(equal.submitted).dt.year.value_counts().to_dict() == {2023: 16, 2025: 2}
     verify.compare_table(history.compare(rows), pd.read_csv(verify.RECORDS / "relative.csv"))
+
+
+def test_dashboard_uses_survey_means_before_averaging_and_excludes_metadata():
+    frame = pd.DataFrame(dashboard.validation())
+    assert len(frame) == 4320 + 2 * 18 * 12
+    subset = frame[frame.dataset.eq("all-original")]
+    assert subset.label.nunique() == 12 and not subset.duplicated(["method", "label"]).any()
+    summary = subset.groupby("method").brier.mean()
+    raw = pd.read_csv(verify.RECORDS / "original.csv").set_index("metric")
+    assert summary["tree-adaptive"] == pytest.approx(raw.loc["brier", "candidate"], abs=1e-10)
+    assert summary["balanced-guarded"] == pytest.approx(raw.loc["brier", "reference"], abs=1e-10)
+    assert not {"target", "generation_seed", "seconds"}.intersection(frame)
+    assert len(dashboard.private_counts()) == 450
+    assert len(dashboard.historical()) == 36

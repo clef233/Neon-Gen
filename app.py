@@ -3,6 +3,7 @@
 import argparse
 import logging
 from base64 import b64encode
+from functools import lru_cache
 from importlib.util import find_spec
 from pathlib import Path
 from threading import BoundedSemaphore
@@ -61,6 +62,7 @@ def home():
 
 
 @app.get("/benchmarks", response_class=HTMLResponse)
+@lru_cache(maxsize=1)
 def benchmarks():
     return render_scorecard()
 

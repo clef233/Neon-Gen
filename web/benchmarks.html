@@ -49,6 +49,24 @@
     aside a { margin-top: 20px; display: inline-block; font-weight: 600; color: var(--brand); }
     .aside { padding: 13px 15px; background: #f1f3ff; border-radius: 9px; margin-top: 18px; color:#4c5085; }
     .aside strong { display:block; margin-bottom:4px; }
+    .study-summary { display:flex; align-items:center; flex-wrap:wrap; gap:14px 32px; padding:18px 22px; margin:20px 0 0; border-left:4px solid var(--brand); }
+    .study-summary strong { font-size:18px; font-variant-numeric:tabular-nums; display:block; }
+    .study-summary span { color:var(--sub); font-size:13px; }
+    .study-summary p { flex:1 1 285px; font-size:13px; line-height:1.75; }
+    .study-summary[hidden] { display:none; }
+    .study-summary a { font-weight:600; color:var(--brand); }
+    #history { padding: 16px 22px; margin: 18px 0; }
+    #history summary { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    #history summary::after { color:var(--brand); margin-left:auto; content:"展开 ＋"; }
+    #history[open] summary::after { content:"收起 −"; }
+    #history span { color:var(--brand); font-weight:650; font-variant-numeric:tabular-nums; }
+    #history .cohorts { display:flex; flex-wrap:wrap; gap:10px; margin:12px 0; }
+    #history label { flex:1 1 260px; }
+    #history select { margin-top:6px; height:40px; }
+    #history .scroll { margin:14px 0 2px; max-height:470px; }
+    #history th, #history td { font-size:13px; text-align:left; padding:9px; max-width:350px; }
+    #history th:nth-child(3), #history td:nth-child(3) { white-space:normal; min-width:150px; }
+    #history .own td { background:#e9edff; color:#363db7; font-weight:650; }
     .results { overflow: hidden; }
     .results h2 { padding: 20px 24px 7px; }
     .results p { padding: 0 24px 20px; }
@@ -122,6 +140,24 @@
   </div>
   <noscript>请启用 JavaScript 查看交互式结果。逐次评分也可在项目的 benchmarks/scores 目录查看。</noscript>
   <div id="studies" role="group" aria-label="选择实验"></div>
+  <div id="study-summary" class="card study-summary" hidden>
+    <div><span>原列序 · 平均 Brier 变化</span><strong id="primary-gap"></strong></div>
+    <div><span>下降 / 持平 / 上升</span><strong id="primary-counts"></strong></div>
+    <p>主比较为自适应依赖树相对均衡 CART 加校准检查。按调查等权，预测损失越低越好。<a href="#pair-card">查看配对差值</a></p>
+  </div>
+  <details class="card" id="history" hidden>
+    <summary>全国 ACS · 历史输出复算 <span id="history-summary"></span></summary>
+    <div class="cohorts">
+      <label>插入一个本地方法<select id="history-method"></select></label>
+      <label>CRC 参照范围<select id="history-cohort">
+        <option value="equal">行列数相同，限非差分隐私 · 18 份</option>
+        <option value="full">保留 24 列，样本量与隐私类别不限 · 36 份</option>
+      </select></label>
+    </div>
+    <p class="context">2019 是调查年份。历史日期来自 CRC 归档的提交时间，本地日期为 UTC 测算日。一次只插入一个无人工联动方法的三个种子均分，按未取整的 K-Marginal 从高到低排序。历史每行是一份文件，同一团队可能多次出现。</p>
+    <p class="context">这是本地比较，不代表官方排名。唯一匹配数越多，复现稀有记录的风险越值得检查。不同隐私假设、样本量和单次结果不宜等同。</p>
+    <div class="scroll" tabindex="0"><table id="history-table" aria-label="全国 ACS 历史输出和本地均分"></table></div>
+  </details>
   <section class="overview">
     <div class="card panel">
       <div class="inputs">
@@ -168,7 +204,7 @@
       <p aria-live="polite">更优 / 持平 / 较差<strong id="wins"></strong></p>
     </div>
     <p class="context" id="pair-note"></p>
-    <details><summary>查看每个种子的得分</summary>
+    <details><summary id="pair-detail">查看每个种子的得分</summary>
       <div class="scroll" tabindex="0"><table aria-label="相同种子下的得分与差值" id="seed-scores"></table></div>
     </details>
   </section>
@@ -180,6 +216,7 @@
   <footer>仅展示汇总评分，无官方排名。原行重合为零也不代表匿名。重复试验的范围反映本次波动，不能当作总体置信区间。</footer>
 </main>
 <script id="scores-data" type="application/json"><!--SCORES--></script>
+<script id="history-data" type="application/json"><!--HISTORY--></script>
 <script src="static/benchmarks.js"></script>
 </body>
 </html>

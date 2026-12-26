@@ -4,7 +4,7 @@
 
 当前工作台由 FastAPI 和本地 HTML、CSS、JavaScript 提供。基础安装可在 CPU 上运行，无需 Streamlit、模型权重、外部 API 或前端构建工具。
 
-[题对校准与组合检查](benchmarks/CALIBRATION_RESULTS.md) · [无联动复评](benchmarks/AUDIT_RESULTS.md) · [第一轮评测](benchmarks/README.md) · [复现步骤](benchmarks/REPRODUCE.md) · [可选模型](docs/models.md) · [示例 CSV](问卷调查数据示例.csv)
+[跨调查验证](benchmarks/research/RESULTS.md) · [历史文件与本地分数](benchmarks/research/EXTERNAL.md) · [复现步骤](benchmarks/research/REPRODUCE.md) · [可选模型](docs/models.md) · [示例 CSV](问卷调查数据示例.csv)
 
 ![工作台载入项目内置的 9 行演示数据，左侧显示问卷，右侧选择模型和验证方式](docs/workbench.png)
 
@@ -38,6 +38,7 @@ python app.py
 | 方法 | 适用场景 | 主要限制 |
 |---|---|---|
 | CART，默认 | 数值、分类混合的问卷，有跳题或非线性关系 | 按列顺序生成，小叶节点更容易复现训练组合 |
+| 自适应依赖树，实验性 | 小型调查，希望同时保留多道题的关系 | 只用一个直接父节点。同样本量下保留原始单例值，可能违反跳题逻辑 |
 | Chow–Liu | 类别或短量表中有少数紧密关联的题对 | 每列只依赖一个父节点，高阶约束可能丢失 |
 | 高斯 Copula | 同方向或含反向题的有序数值量表 | 不接受无序分类列，缺失模式与新答案分开抽取 |
 | 逐列独立 | 检查单题分布的对照 | 会破坏题间关系 |
@@ -47,7 +48,7 @@ CART 高级设置支持**均衡抽样**和**联动抽样**。均衡抽样让同�
 
 **题对校准**是默认关闭的 CART 实验选项，与人工联动互斥。它按训练表中的所有列对调整合成表，在同一列内交换取值。可另外勾选「检查常见取值组合」，约束交换时引入的新组合。建议留出验证，同时核对问卷的跳题和逻辑规则。三份新调查的平均题对误差均下降，Adult 收入预测却变差，详见[分项结果](benchmarks/CALIBRATION_RESULTS.md)。
 
-前四种方法均可过滤与训练记录完全重合的行。只比较保留字段，缺失视为相同，最多尝试四批。如果组合不足，程序会明确失败。过滤可能改变统计关系，也无法识别所有近似记录。**本工具没有差分隐私保证。**
+除 CTGAN 和 TabPFN 外，上述方法均可过滤与训练记录完全重合的行。只比较保留字段，缺失视为相同，最多尝试四批。如果组合不足，程序会明确失败。过滤可能改变统计关系，也无法识别所有近似记录。检查报告里的单例值指标，原表中只出现一次的回答仍可能在合成表中出现。**工作台没有差分隐私保证。** 另有[限定值域的研究实验](benchmarks/research/PRIVACY.md)。
 
 ## 命令行与 Python
 
@@ -56,6 +57,8 @@ python -m neongen 问卷调查数据示例.csv -o synthetic.xlsx \
   --method cart --rows 100 --seed 42 --balanced --report report.json
 python -m neongen 问卷调查数据示例.csv -o calibrated.csv \
   --method cart --balanced --calibrate --guard-pairs --holdout 20 --report calibrated.json
+python -m neongen 问卷调查数据示例.csv -o tree.csv \
+  --method tree-adaptive --rows 100 --seed 42 --report tree.json
 python -m neongen --help
 ```
 
@@ -82,10 +85,13 @@ print(report["pair_tv"], report["train_match"])
 
 第一轮突出展示过人工指定题组的结果，部分设计参考了已看到的分数。现已单列定向实验，评测页默认隐藏这些配置。后续[无联动复评](benchmarks/AUDIT_RESULTS.md)固定生成器，在两份新调查上比较所有题对，并逐题预测。均衡抽样减小了平均题对误差，但也出现个别任务退步和较高的原记录重合率。可按[复现步骤](benchmarks/AUDIT_REPRODUCE.md)换用自己的 CSV 或 XLSX 进行同样的检查。
 
-NIST SDNist 2.5、TabSyn 的 Adult 评分流程、CGSS 两年问卷、美国 GSS 和人格量表的第一轮结果见[实验说明](benchmarks/README.md)。以下命令导出第一轮与后续校准实验的离线交互报告。
+后续研究用四份开发数据选出自适应依赖树，再用十二份调查检验。相对带校准和常见值检查的均衡 CART，原列序逐题预测的 Brier 误差从 0.217885 降至 0.216641，八份改善、四份退步。换到全国 ACS，依赖树每次平均有 974 行触发年龄逻辑冲突。如何取舍可查[跨调查验证](benchmarks/research/RESULTS.md)和[已知基准复查](benchmarks/research/EXTERNAL.md)。NIST SDNist 2.5、TabSyn 的 Adult 评分流程、CGSS 两年问卷、美国 GSS 和人格量表的第一轮结果见[实验说明](benchmarks/README.md)。
+
+以下命令用仓库内的逐次分数核对统计，并导出离线交互报告。打开 HTML 可切换调查和指标、比较同一划分上的两种方法、查看各份历史文件的日期。复算原始实验还需要[对应数据和环境](benchmarks/research/REPRODUCE.md)。
 
 ```bash
-python -m benchmarks.scorecard --output neongen-results.html
+python -m benchmarks.research.verify
+python -m benchmarks.scorecard --focus validation --output neongen-results.html
 ```
 
 ## 开发和测试

@@ -1,5 +1,7 @@
 # 表格合成评测
 
+**跨调查研究**　[十二份调查的验证与失败案例](research/RESULTS.md) · [全模型设计](research/METHODS.md) · [历史文件的日期和比较口径](research/EXTERNAL.md) · [限定值域的隐私实验](research/PRIVACY.md) · [TabPFN 3.5 本地对照计划](research/PFN_PLAN.md) · [复现步骤](research/REPRODUCE.md)
+
 **后续实验**　[题对校准与组合检查](CALIBRATION_RESULTS.md)增加了五份调查、ACS 和 Adult 对照。[操作与复现](CALIBRATION_REPRODUCE.md)包含失败记录与新调查的运行方式。下文保留第一轮的设置和成绩。
 
 > **更正与适用范围**　第一轮曾突出展示人为指定题组并过滤的结果。联动会让指定列直接来自同一条训练记录，涉及这些列的指标不能当作模型自行发现关系的证据。这些实验在观察过部分结果后设计，只用于探索。通用比较看未联动的普通和均衡 CART。原始分数全部保留。另见[无联动复评方案](AUDIT_PLAN.md)。

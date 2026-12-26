@@ -12,9 +12,10 @@ HERE = Path(__file__).resolve().parent
 WEB = HERE.parent / "web"
 SCORES = HERE / "scores"
 CALIBRATED = HERE / "calibrated"
+RESEARCH = HERE / "research/records"
 SUPPLEMENTS = {
-    "sdnist": [HERE / "audit/acs_filtered.csv", CALIBRATED / "acs.csv"],
-    "adult": [HERE / "audit/adult_filtered.csv", CALIBRATED / "adult.csv"],
+    "sdnist": [HERE / "audit/acs_filtered.csv", CALIBRATED / "acs.csv", RESEARCH / "acs.csv"],
+    "adult": [HERE / "audit/adult_filtered.csv", CALIBRATED / "adult.csv", RESEARCH / "adult.csv"],
 }
 SURVEY = "dataset,n,seed,method,marginal_tv,pair_tv,missing_gap,train_match,nearest_train,"
 EXTERNAL = "dataset,method,seed,rows,train_match,"
@@ -156,7 +157,7 @@ def _calibration_runs(path, *, support=False):
     return results
 
 
-def render(*, offline=False, directory=SCORES):
+def render(*, offline=False, directory=SCORES, focus=None):
     # Read only explicitly named, schema-checked summaries. Never scan user input folders.
     results = {}
     for name in SCHEMAS:
@@ -174,10 +175,25 @@ def render(*, offline=False, directory=SCORES):
     support = (CALIBRATED if directory == SCORES else directory) / "support.csv"
     if directory == SCORES or support.exists():
         results.setdefault("calibration", []).extend(_calibration_runs(support, support=True))
+    history = []
+    if directory == SCORES:
+        from .research.dashboard import historical, private_counts, validation
+
+        results["validation"] = validation()
+        results["privacy"] = private_counts()
+        history = historical()
     if not results:
         raise ValueError("未找到命名匹配的评测统计表")
+    if focus:
+        if focus not in results:
+            raise ValueError("未找到指定的评测")
+        results = {focus: results[focus], **results}
     payload = json.dumps(results, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     page = (WEB / "benchmarks.html").read_text(encoding="utf-8")
+    page = page.replace(
+        "<!--HISTORY-->",
+        json.dumps(history, ensure_ascii=False, allow_nan=False).replace("<", "\\u003c"),
+    )
     if directory != SCORES:
         page = page.replace("2026.12", "本地复评")
     if offline:
@@ -199,10 +215,11 @@ def main():
     parser.add_argument("--collect", choices=SCHEMAS, help="把一个实验的各批次汇总为 CSV")
     parser.add_argument("--input", type=Path, nargs="+")
     parser.add_argument("--directory", type=Path, help="收录一组或多组复评统计 CSV 的目录")
+    parser.add_argument("--focus", help="HTML 首页显示的评测，例如 validation")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.collect:
-        if args.directory or not args.input or args.output.suffix.lower() != ".csv":
+        if args.directory or args.focus or not args.input or args.output.suffix.lower() != ".csv":
             parser.error("请指定 --input 文件和新的 CSV 输出路径")
         records = collect(args.collect, args.input)
         with args.output.open("x", encoding="utf-8", newline="") as out:
@@ -215,7 +232,7 @@ def main():
         if args.input or args.output.suffix.lower() != ".html":
             parser.error("请指定新的 HTML 输出路径")
         try:
-            page = render(offline=True, directory=args.directory or SCORES)
+            page = render(offline=True, directory=args.directory or SCORES, focus=args.focus)
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
         with args.output.open("x", encoding="utf-8") as out:
