@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from benchmarks.scorecard import render as render_scorecard
-from neongen.engine import Options, generate_report
+from neongen.engine import Options, generate_report, read_input
 from neongen.schema import categoricals, data_warnings, is_numeric, possible_identifier
 from neongen.summary import aggregate_report
 from neongen.tables import MAX_FILE, export_table, read_table
@@ -119,11 +119,14 @@ def validate_job(frame, options):
     active = frame.columns.difference(options.omitted)
     if options.n_samples > MAX_OUTPUT_ROWS or len(active) * options.n_samples > MAX_OUTPUT_CELLS:
         raise ValueError("网页导出最多 10,000 行、250,000 个单元格，请减少行数或列数")
-    max_chars = sum(frame[c].str.len().max() for c in active if frame[c].dtype == "string")
+    max_chars = sum(
+        frame[c].str.len().fillna(0).max() for c in active if frame[c].dtype == "string"
+    )
     if max_chars * options.n_samples > 8_000_000:
         raise ValueError("预计导出文本过大，请减少行数或排除长文本列")
     if options.method in {"cart", "ctgan"}:
         cats = categoricals(frame[active], options.categorical)
+        cats.extend(name for name in options.as_text if name not in cats)
         width = sum(frame[c].nunique(dropna=False) for c in cats) + 2 * len(active)
         if width * (len(frame) + options.n_samples) > 16_000_000:
             raise ValueError("分类展开后数据过大，请排除标识符或合并选项")
@@ -136,10 +139,10 @@ def validate_job(frame, options):
 
 def process(filename, content, settings):
     try:
-        frame = read_table(filename, content)
         if settings is None:
-            return JSONResponse(inspect_data(frame))
+            return JSONResponse(inspect_data(read_table(filename, content)))
         options = Options.model_validate_json(settings)
+        frame = read_input(filename, content, options)
         validate_job(frame, options)
         generated, report = generate_report(frame, options)
         # Return both files with the exact previewed run. No session or download storage.

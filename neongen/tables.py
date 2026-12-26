@@ -14,6 +14,8 @@ from defusedxml.common import DefusedXmlException
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
+from .schema import is_numeric
+
 MAX_FILE = 8 * 1024 * 1024
 MAX_ROWS = 50_000
 MAX_COLUMNS = 128
@@ -98,7 +100,8 @@ def _parse_column(col):
     return numbers
 
 
-def read_table(filename, content):
+def read_cells(filename, content):
+    """Validate shape, text and spreadsheet structure before inferring any type."""
     if not content:
         raise ValueError("文件为空")
     if len(content) > MAX_FILE:
@@ -134,7 +137,46 @@ def read_table(filename, content):
     frame = pd.DataFrame(records, columns=header, dtype=object)
     if frame.isna().all().all():
         raise ValueError("表格中没有有效回答")
-    return frame.apply(_parse_column)
+    return frame
+
+
+def parse_cells(cells, as_text=()):
+    """Read explicitly declared text labels directly from the original cells."""
+    if len(as_text) != len(set(as_text)) or not set(as_text).issubset(cells):
+        raise ValueError("按原文分类的列重复或不存在")
+    return pd.DataFrame(
+        {
+            name: col.astype("string") if name in as_text else _parse_column(col)
+            for name, col in cells.items()
+        }
+    )
+
+
+def check_training_import(cells, parsed, fitting, *, ignore=(), as_text=(), numbered=False):
+    """Reject data-dependent type changes without coercing held-out answers to missing."""
+    skip = set(ignore) | set(as_text)
+    original = cells.iloc[fitting]
+    full = parsed.iloc[fitting]
+    for index, name in enumerate(cells, 1):
+        if name in skip:
+            continue
+        alone = _parse_column(original[name])
+        together = full[name]
+        valid = alone.notna()
+        if (
+            is_numeric(alone) != is_numeric(together)
+            or not valid.equals(together.notna())
+            or not alone[valid].astype(object).equals(together[valid].astype(object))
+        ):
+            field = f"第 {index} 列" if numbered else f"「{name}」"
+            raise ValueError(
+                f"{field}单独读取训练行时的类型或取值与整表不同。请核对编码，"
+                "若为分类标签，请在字段设置选择「按原文分类」或使用 --as-text。"
+            )
+
+
+def read_table(filename, content):
+    return parse_cells(read_cells(filename, content))
 
 
 def _escape_csv(value):

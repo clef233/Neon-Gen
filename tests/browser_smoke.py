@@ -8,6 +8,7 @@ from pathlib import Path
 from statistics import mean, stdev
 from zipfile import ZipFile
 
+import numpy as np
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -240,6 +241,33 @@ def check_app(browser, url, width, folder):
     assert "-tree-adaptive-" in event.value.suggested_filename
     report = json.loads(event.value.path().read_text("utf-8"))
     assert all(c["singletons"] == c["reused"] for c in report["singleton_values"])
+    page.click("#back")
+    page.click("#reset-settings")
+    page.fill("#seed", "41")
+    held = set(np.random.default_rng([41, 1]).permutation(50)[:10])
+    mixed = "标签,另一题\n" + "\n".join(
+        f"{'未见回答' if i in held else ['1', '1.0', '2'][i % 3]},{i % 4}" for i in range(50)
+    )
+    page.click("#upload")
+    page.set_input_files(
+        "#file", {"name": "mixed.csv", "mimeType": "text/csv", "buffer": mixed.encode()}
+    )
+    expect(page.locator("#dimensions")).to_contain_text("50 行")
+    page.check("#holdout")
+    page.click("#run")
+    expect(page.locator("#error")).to_contain_text("按原文分类")
+    expect(page.locator("#error")).not_to_contain_text("未见回答")
+    expect(page.locator("#report-tab")).to_be_disabled()
+    page.click("#fields-tab")
+    page.get_by_label("标签处理方式").select_option("text")
+    check_layout(page, f"literal-text-{width}", folder)
+    page.click("#run")
+    expect(page.locator("#run-summary")).to_contain_text("40 行训练 · 10 行留出")
+    with page.expect_download() as event:
+        page.click("#json")
+    saved = json.loads(event.value.path().read_text("utf-8"))
+    assert saved["settings"]["as_text"] == ["标签"]
+    assert saved["settings"]["categorical"] == ["标签"]
     page.goto(url + "benchmarks")
     expect(page.locator("#metric-name")).to_contain_text("K-Marginal")
     expect(page.locator("#with-linked")).not_to_be_checked()

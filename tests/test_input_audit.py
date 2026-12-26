@@ -58,3 +58,16 @@ def test_reparse_keeps_missing_values_and_labels_and_checks_groups(tmp_path):
         f.write("changed\n")
     with pytest.raises(ValueError, match="version"):
         next(input_audit.audit(tmp_path, "sample", spec, 100, 32, microaggregate=False))
+
+
+def test_earlier_study_check_catches_a_token_outside_the_selected_512(tmp_path):
+    from benchmarks.research.earlier_inputs import checks
+
+    n = 1536
+    outside = np.random.default_rng(1001).permutation(n)[512]
+    data = pd.DataFrame({"value": np.arange(n).astype(str), "other": 2})
+    data.loc[outside, "value"] = "extra"
+    path = tmp_path / "demo.csv"
+    data.to_csv(path, index=False)
+    (change,) = checks(path, pd.read_csv(path), "example", [1001])
+    assert change["type_changes"] == change["encoded_changes"] == 1

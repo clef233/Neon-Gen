@@ -33,6 +33,7 @@ class Options(BaseModel):
     n_samples: int = Field(default=100, ge=1, le=100_000)
     seed: int = Field(default=42, ge=0, le=2**32 - 1)
     categorical: list[str] | None = None
+    as_text: list[str] = Field(default_factory=list)
     exclude: list[str] = Field(default_factory=list)
     scale: list[str] = Field(default_factory=list)
     reverse: list[str] = Field(default_factory=list)
@@ -54,6 +55,8 @@ class Options(BaseModel):
 
     @model_validator(mode="after")
     def validate_model(self):
+        if len(self.as_text) != len(set(self.as_text)) or set(self.as_text) & set(self.omitted):
+            raise ValueError("按原文分类的列不能重复或同时作为排除列、分组列")
         if self.holdout_group is not None:
             if not self.holdout or not self.holdout_group.strip():
                 raise ValueError("请同时指定留出比例和有效的分组列")
@@ -100,7 +103,12 @@ def select_columns(data, options):
     if not set(options.omitted).issubset(data):
         raise ValueError("待排除的列不存在")
     train = data.drop(columns=options.omitted)
+    if not set(options.as_text).issubset(train):
+        raise ValueError("按原文分类的列不存在")
+    for name in options.as_text:
+        train[name] = train[name].astype("string")
     cats = categoricals(train, options.categorical)
+    cats.extend(name for name in options.as_text if name not in cats)
     validate(train, cats)
     if options.scale:
         items = set(options.scale)
@@ -244,9 +252,7 @@ def _grouped_positions(group, size, rng):
     return rows[~mask], rows[mask], stats
 
 
-def _prepare(data, options):
-    if not options.holdout:
-        return (*select_columns(data, options), None, {})
+def _holdout_positions(data, options):
     size = (len(data) * options.holdout + 50) // 100
     key = options.holdout_group
     if len(data) < 4 or (key is None and size < 2):
@@ -260,9 +266,30 @@ def _prepare(data, options):
         if key not in data or not data.columns.is_unique:
             raise ValueError("请指定一个存在且唯一的分组列")
         fitting, testing, stats = _grouped_positions(data[key], size, rng)
+    return fitting, testing, stats
+
+
+def read_input(filename, content, options):
+    """Use the same split before inference checks, generation and remote estimation."""
+    from .tables import check_training_import, parse_cells, read_cells
+
+    cells = read_cells(filename, content)
+    data = parse_cells(cells, options.as_text)
+    if options.holdout:
+        fitting, _, _ = _holdout_positions(data, options)
+        check_training_import(cells, data, fitting, ignore=options.omitted, as_text=options.as_text)
+    return data
+
+
+def _prepare(data, options):
+    if not options.holdout:
+        return (*select_columns(data, options), None, {})
+    fitting, testing, stats = _holdout_positions(data, options)
     train, cats = select_columns(data.iloc[fitting], options)
     held = data.iloc[testing].drop(columns=options.omitted)
-    if key is not None:
+    for name in options.as_text:
+        held[name] = held[name].astype("string")
+    if options.holdout_group is not None:
         # A Python caller may have a duplicate copy of the key in the row index.
         train = train.reset_index(drop=True)
         held = held.reset_index(drop=True)

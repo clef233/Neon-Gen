@@ -117,15 +117,23 @@ def split(frame, seed):
     return frame.iloc[rows[:TRAIN]].copy(), frame.iloc[rows[TRAIN:]].copy()
 
 
-def custom_survey(path):
+def custom_survey(path, *, as_text=(), partitions=None):
     """Read a new table locally. Outputs refer to fields by position, not by question text."""
-    from neongen.tables import MAX_FILE, read_table
+    from neongen.tables import MAX_FILE, check_training_import, parse_cells, read_cells
 
     with path.open("rb") as source:
-        frame = read_table(path.name, source.read(MAX_FILE + 1))
-    frame.columns = [f"field_{i + 1}" for i in range(frame.shape[1])]
-    if frame.shape[1] < 2 or len(frame) < TRAIN + TEST:
+        cells = read_cells(path.name, source.read(MAX_FILE + 1))
+    cells.columns = [f"field_{i + 1}" for i in range(cells.shape[1])]
+    if cells.shape[1] < 2 or len(cells) < TRAIN + TEST:
         raise ValueError("This protocol requires at least 1,536 rows and two columns")
+    labels = [f"field_{i}" for i in as_text]
+    frame = parse_cells(cells, labels)
+    if partitions is None:
+        checks = ((split(frame, s)[0].index, ()) for s in range(1001, 1011))
+    else:
+        checks = partitions(frame)
+    for fitting, ignore in checks:
+        check_training_import(cells, frame, fitting, ignore=ignore, as_text=labels, numbered=True)
     # sklearn handles np.nan as a category, but some versions reject pd.NA.
     for c in categoricals(frame):
         frame[c] = frame[c].astype("string").astype(object).where(frame[c].notna(), np.nan)
@@ -192,12 +200,15 @@ def main():
     inputs.add_argument(
         "--input", type=Path, help="New local CSV/XLSX, coded column names in output"
     )
+    parser.add_argument("--as-text", type=int, nargs="+", default=[], help="One-based text columns")
     parser.add_argument("--output", type=Path, required=True, help="New directory, scores only")
     args = parser.parse_args()
+    if args.as_text and not args.input:
+        parser.error("--as-text requires --input")
     if args.public:
         studies = {name: public_survey(args.public, name) for name in CHECKSUMS}
     elif args.input:
-        studies = {"custom": custom_survey(args.input)}
+        studies = {"custom": custom_survey(args.input, as_text=args.as_text)}
     else:
         from .cgss import load_wave
 

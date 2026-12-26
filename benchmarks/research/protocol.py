@@ -70,13 +70,29 @@ def split(frame, groups, seed, n=512, held=1024):
     return tuple(frame.iloc[idx].reset_index(drop=True) for idx in (left, right))
 
 
-def custom(path, group):
+def custom(path, group, *, base=16100, train=512, as_text=()):
     """One-based grouping column. Discard it before generation and suppress all field names."""
-    frame = custom_survey(path)
+
+    def partitions(frame):
+        if group is not None and not 1 <= group <= len(frame.columns):
+            raise ValueError("Group position out of range")
+        if group in as_text:
+            raise ValueError("The grouping key is not a modeled text field")
+        if len(frame) < train + 1024:
+            raise ValueError(f"Need at least {train + 1024:,} rows before grouping")
+        key = frame.columns[group - 1] if group is not None else None
+        labels = frame[key] if key is not None else None
+        positions = pd.DataFrame({"position": np.arange(len(frame))})
+        for i in range(1, 11):
+            try:
+                fitting, _ = split(positions, labels, base + i, n=train)
+            except ValueError as exc:
+                raise ValueError(f"Not enough independent groups for split {base + i}") from exc
+            yield fitting.position.to_numpy(), (key,)
+
+    frame = custom_survey(path, as_text=as_text, partitions=partitions)
     groups = None
     if group is not None:
-        if not 1 <= group <= len(frame.columns):
-            raise ValueError("Group position out of range")
         groups = frame.pop(frame.columns[group - 1])
     if not 3 <= frame.shape[1] <= 32:
         raise ValueError("Keep 3 to 32 substantive columns")
@@ -92,11 +108,12 @@ def paired_inputs(description, sources, *, base, train):
         "--custom", type=Path, help=f"Independent local CSV or XLSX, {train + 1024:,}+ rows"
     )
     parser.add_argument("--group", type=int, help="One-based cluster ID column for --custom")
+    parser.add_argument("--as-text", type=int, nargs="+", default=[], help="One-based text columns")
     parser.add_argument("--study", choices=sources)
     parser.add_argument("--output", type=Path, required=True, help="New score directory")
     args = parser.parse_args()
     if args.input:
-        if not args.study or args.group is not None:
+        if not args.study or args.group is not None or args.as_text:
             parser.error("Use --input with --study only")
         label = args.study
         frame, groups = checked_public(args.input, label, sources[label])
@@ -104,15 +121,12 @@ def paired_inputs(description, sources, *, base, train):
         if args.study:
             parser.error("Custom inputs cannot be labelled as benchmark studies")
         label = "custom"
-        frame, groups = custom(args.custom, args.group)
-        if len(frame) < train + 1024:
-            parser.error(f"Need at least {train + 1024:,} rows before grouping")
-        if groups is not None:
-            for i in range(1, 11):
-                try:
-                    split(frame, groups, base + i, n=train)
-                except ValueError:
-                    parser.error(f"Not enough independent groups for split {base + i}")
+        try:
+            frame, groups = custom(
+                args.custom, args.group, base=base, train=train, as_text=args.as_text
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
     args.output.mkdir(exist_ok=False)
     return label, frame, groups, args.output
 

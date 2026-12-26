@@ -82,7 +82,7 @@ function fields() {
     const mode = el("select"), key = el("select");
     mode.setAttribute("aria-label", column.name + "处理方式");
     key.setAttribute("aria-label", column.name + "量表计分");
-    const items = [["categorical", "分类"], ["exclude", "排除"]];
+    const items = [["categorical", "分类"], ["text", "按原文分类"], ["exclude", "排除"]];
     if (column.numeric) items.unshift(["numerical", "数值"]);
     mode.append(...options(items, column.type));
     key.append(...options([["", "不计入"], ["+", "正向"], ["-", "反向"]], ""));
@@ -95,7 +95,8 @@ function fields() {
     $("joint").append(label);
     column.linked = linked;
     function sync() {
-      column.type = mode.value;
+      column.asText = mode.value === "text";
+      column.type = column.asText ? "categorical" : mode.value;
       key.disabled = column.type !== "numerical";
       key.dataset.locked = String(key.disabled);
       if (key.disabled) key.value = "";
@@ -127,7 +128,7 @@ function updatePartition() {
   for (const c of state.columns) c.setGrouping(c.name === selected);
   $("split-explanation").textContent = selected ?
     "同组只进一侧，行数可能偏离 20%。分组列自动排除，切换后仍保留排除状态，可在字段设置中恢复。" :
-    "有重复受访者、家庭或学校时，可用匿名编号整组划分。";
+    "有重复受访者、家庭或学校时，可用匿名编号整组划分。程序会核对单读训练行时的字段类型。";
   original();
 }
 
@@ -184,6 +185,7 @@ function readSettings() {
     holdout: $("holdout").checked ? 20 : 0,
     holdout_group: $("holdout").checked ? $("holdout-group").value || null : null,
     categorical: names(c => c.type === "categorical"), exclude: names(c => c.type === "exclude"),
+    as_text: names(c => c.asText),
     scale: names(c => c.key !== ""), reverse: names(c => c.key === "-")
   };
   if (method === "cart") {

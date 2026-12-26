@@ -4,7 +4,7 @@
 
 当前工作台由 FastAPI 和本地 HTML、CSS、JavaScript 提供。基础安装可在 CPU 上运行，无需 Streamlit、模型权重、外部 API 或前端构建工具。
 
-[跨调查验证](benchmarks/research/RESULTS.md) · [历史文件与本地分数](benchmarks/research/EXTERNAL.md) · [复现步骤](benchmarks/research/REPRODUCE.md) · [可选模型](docs/models.md) · [示例 CSV](问卷调查数据示例.csv)
+[跨调查验证](benchmarks/research/SCHEMA_RESULTS.md) · [历史文件与本地分数](benchmarks/research/EXTERNAL.md) · [复现步骤](benchmarks/research/REPRODUCE.md) · [可选模型](docs/models.md) · [示例 CSV](问卷调查数据示例.csv)
 
 ![工作台载入项目内置的 9 行演示数据，左侧显示问卷，右侧选择模型和验证方式](docs/workbench.png)
 
@@ -32,6 +32,8 @@ python app.py
 3. 一次只选一个量表，至少选两道数值题，按计分键设置正向或反向。报告用完整回答计算原始 Cronbach α。不同量表的题不宜合并计算。
 4. 选择方法、生成行数和随机种子。默认比较训练表和合成表。勾选「留出 20% 验证」后，可以按行随机划分，也可以选择一列匿名编号，按受访者、家庭或学校整组留出。整组划分时该列自动排除，切换后若需恢复，请在字段设置中修改。
 5. 合成后查看分布、题间关系和原行重合，下载同一次生成的 CSV、XLSX 或 JSON 诊断报告。完整报告可能包含题目、原始选项和敏感提醒。仅需数值时，在「重合检查」下载指标摘要。更换文件或刷新页面会清空最近的结果。
+
+**先核对字段类型。** 打开留出后，文件入口在生成或托管报价前单独读一次训练行，比较自动识别的字段类型与训练取值。若只在训练外出现的文字或前导零改变了解析，程序会指出列并停止。先核对问卷编码。如果是分类标签，可在「字段设置」选择「按原文分类」，命令行用 `--as-text 列名`。数值题混有特殊未答码时，请按原问卷规则清理，避免把文字默认为缺失。
 
 ### 选择方法
 
@@ -72,7 +74,11 @@ python -m neongen --help
 
 已有真实问卷时，可组合使用 `--exclude 编号`、`--categorical 性别 地区`、`--holdout 20`、`--scale 题一 题二 题三 --reverse 题二` 及 `--avoid-matches`。显式传入 `--categorical` 时须列出所有保留的分类列。程序拒绝覆盖已有输出。
 
+`--as-text` 在自动转换数字前读取指定列，适合区分 CSV 中的 `1` 和 `1.0`。`--categorical` 只控制已经读入的取值如何参与建模。按原文分类的列自动并入分类清单。原文指 CSV 解码后的字段或 Excel 已保存的单元格值，不能恢复 Excel 已舍弃的前导零或将显示格式还原为原文。导入预览为全表自动识别时的摘要。完整报告中的 `settings.as_text` 记录显式选项，指标摘要不包含列名。
+
 **同一个人或家庭有多行时**，可以指定 `--holdout 20 --holdout-group 家庭编号`，对应 Python 的 `Options(holdout=20, holdout_group="家庭编号")`。所有相同编号只进入一侧。编号缺失的行视为同一组。请预先核对编码，特别是前导零和跨年份可能重复的编号。分组列不交给生成器，也不进入导出表、评测指标或托管模型。报告保留实际的组数和行数。
+
+Python 中，`neongen.engine.read_input(filename, content, options)` 与网页和 CLI 共用上述检查。请传入文件名、原始字节和与合成时相同的 `Options`。直接传入已经解析的 DataFrame 时，字段类型由调用者负责，程序无法回溯原文件或还原已转换的标签。
 
 先按种子随机排列组，再取累积行数最接近目标的可用前缀，留出至少两行且不超过全表的一半。超过半表的大组固定在训练侧。没有合适前缀时尝试单个符合要求的组，仍无法满足则明确报错。该方式保留全部行，实际比例可能偏离目标。组的大小可能影响入选概率，不能用来代替按时间外推或复杂抽样设计。研究中的[定长分组对照](benchmarks/research/TRANSFER.md)另行固定样本量，可能舍弃边界组的部分行。
 
@@ -103,7 +109,7 @@ print(report["pair_tv"], report["train_match"])
 
 第一轮突出展示过人工指定题组的结果，部分设计参考了已看到的分数。现已单列定向实验，评测页默认隐藏这些配置。后续[无联动复评](benchmarks/AUDIT_RESULTS.md)固定生成器，在两份新调查上比较所有题对，并逐题预测。均衡抽样减小了平均题对误差，但也出现个别任务退步和较高的原记录重合率。可按[复现步骤](benchmarks/AUDIT_REPRODUCE.md)换用自己的 CSV 或 XLSX 进行同样的检查。
 
-后续研究用四份开发数据选出自适应依赖树，再用十二份调查检验。相对带校准和常见值检查的均衡 CART，原列序逐题预测的 Brier 误差从 0.217888 降至 0.216670，八份改善、四份退步。这里使用[训练行单独解析后的更正结果](benchmarks/research/SCHEMA_RESULTS.md)。原验证中三个划分的列类型受训练外数据影响，原值和更正值可以在报告内切换。换到全国 ACS，依赖树每次平均有 974 行触发年龄逻辑冲突。如何取舍可查[跨调查验证](benchmarks/research/RESULTS.md)和[已知基准复查](benchmarks/research/EXTERNAL.md)。NIST SDNist 2.5、TabSyn 的 Adult 评分流程、CGSS 两年问卷、美国 GSS 和人格量表的第一轮结果见[实验说明](benchmarks/README.md)。
+后续研究用四份开发数据选出自适应依赖树，再用十二份调查检验。相对带校准和常见值检查的均衡 CART，原列序逐题预测的 Brier 误差从 0.217888 降至 0.216670，八份改善、四份退步。这里使用[训练行单独解析后的更正结果](benchmarks/research/SCHEMA_RESULTS.md)。原验证中三个划分的列类型受训练外数据影响，原值和更正值可以在报告内切换。换到全国 ACS，依赖树每次平均有 974 行触发年龄逻辑冲突。如何取舍可查[跨调查验证](benchmarks/research/SCHEMA_RESULTS.md)和[已知基准复查](benchmarks/research/EXTERNAL.md)。NIST SDNist 2.5、TabSyn 的 Adult 评分流程、CGSS 两年问卷、美国 GSS 和人格量表的第一轮结果见[实验说明](benchmarks/README.md)。
 
 **如果关心回归分析，请直接验证斜率。** 在[另外六份调查](benchmarks/research/COEFFICIENT_RESULTS.md)中，依赖树相对上述参照的留出斜率误差全部上升，平均从 1.616 增至 1.926 个训练标准误。未校准的均衡 CART 为 1.514，但原行重合率也更高。以上差异不能用于推断因果效应。
 

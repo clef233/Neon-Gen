@@ -172,13 +172,16 @@ def main():
     source.add_argument("--public", type=Path, help="Directory with the three AER survey CSVs")
     source.add_argument("--support", type=Path, help="Directory with the two support surveys")
     source.add_argument("--input", type=Path, help="New local survey CSV/XLSX, anonymized headers")
+    parser.add_argument("--as-text", type=int, nargs="+", default=[], help="One-based text columns")
     parser.add_argument("--study", choices=SOURCES, help="Optionally run one of the three surveys")
     parser.add_argument("--output", type=Path, required=True, help="New directory, scores only")
     args = parser.parse_args()
     if not args.public and args.study:
         parser.error("--study requires --public")
+    if args.as_text and not args.input:
+        parser.error("--as-text requires --input")
     if args.input:
-        studies = {"custom": custom_survey(args.input)}
+        studies = {"custom": custom_survey(args.input, as_text=args.as_text)}
     elif args.support:
         studies = {name: load(args.support, name) for name in SUPPORT_SOURCES}
     else:

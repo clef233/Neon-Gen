@@ -7,9 +7,9 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from .engine import METHODS, Options, estimate_hosted, generate_report
+from .engine import METHODS, Options, estimate_hosted, generate_report, read_input
 from .summary import aggregate_report
-from .tables import MAX_FILE, export_table, read_table
+from .tables import MAX_FILE, export_table
 
 
 def main(argv=None):
@@ -34,6 +34,7 @@ def main(argv=None):
     )
     parser.add_argument("--holdout-group", help="按此列整组留出，自动从建模与输出中排除")
     parser.add_argument("--categorical", nargs="*", help="全部分类列名，默认自动识别非数值列")
+    parser.add_argument("--as-text", nargs="+", default=[], help="按单元格原文读取并分类的列名")
     parser.add_argument("--exclude", nargs="+", default=[], help="合成前排除的列名")
     parser.add_argument("--scale", nargs="+", default=[], help="同一量表的数值题，计算 Cronbach α")
     parser.add_argument("--reverse", nargs="+", default=[], help="量表中的反向题")
@@ -100,6 +101,7 @@ def main(argv=None):
             holdout=args.holdout,
             holdout_group=args.holdout_group,
             categorical=args.categorical,
+            as_text=args.as_text,
             exclude=args.exclude,
             scale=args.scale,
             reverse=args.reverse,
@@ -118,7 +120,7 @@ def main(argv=None):
             avoid_matches=args.avoid_matches,
         )
         with args.input.open("rb") as stream:
-            frame = read_table(args.input.name, stream.read(MAX_FILE + 1))
+            frame = read_input(args.input.name, stream.read(MAX_FILE + 1), settings)
         if args.estimate_only:
             quote = estimate_hosted(frame, settings, allow_remote=args.allow_remote)
             print(
