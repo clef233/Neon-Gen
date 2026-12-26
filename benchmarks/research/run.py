@@ -62,14 +62,14 @@ def rare_overlap(train, sample):
     return matched / total if total else None
 
 
-def trial(name, frame, groups, repeat, *, n=512, held_size=1024):
+def trial(name, frame, groups, repeat, *, n=512, held_size=1024, generate=isolated):
     base = 4100 if name in DEVELOPMENT else 7100
     seed = base + repeat
     train, held = split(frame, groups, seed, n, held_size)
     orders = {"original": None, "permuted": seed + 2000}
     # All methods for this split finish before target choice or any measurement.
     candidates = {
-        order: list(isolated(train, seed + 1000, shuffle)) for order, shuffle in orders.items()
+        order: list(generate(train, seed + 1000, shuffle)) for order, shuffle in orders.items()
     }
     cats = categoricals(train)
     targets = [c for c in train if 2 <= train[c].nunique() <= 10]

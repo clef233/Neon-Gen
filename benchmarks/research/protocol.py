@@ -6,6 +6,8 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -88,7 +90,7 @@ def _payload(train, seed, methods):
     return request.getvalue()
 
 
-def isolated(train, seed, shuffle=None, methods=METHODS):
+def isolated(train, seed, shuffle=None, methods=METHODS, *, local_cache=None):
     """One fresh interpreter per split and order. Public inputs and labels stay outside."""
     ordered = train
     if shuffle is not None:
@@ -105,14 +107,29 @@ def isolated(train, seed, shuffle=None, methods=METHODS):
         "MKL_NUM_THREADS",
     ):
         env[key] = "1"
-    run = subprocess.run(
-        [sys.executable, "-B", "-m", "benchmarks.research.worker"],
-        cwd=HERE.parents[1],
-        env=env,
-        check=True,
-        input=_payload(ordered, seed, methods),
-        stdout=subprocess.PIPE,
-    )
+    entry = "benchmarks.research.worker"
+    if local_cache is not None:
+        entry = "benchmarks.research.pfn_worker"
+        env.update(
+            TABPFN_MODEL_CACHE_DIR=str(Path(local_cache).resolve()),
+            HF_HUB_OFFLINE="1",
+            TABPFN_DISABLE_TELEMETRY="1",
+            TABPFN_NO_BROWSER="1",
+            DO_NOT_TRACK="1",
+        )
+    # Optional dependencies may initialize writable cache directories at import.
+    # Never use the caller's home, credentials or existing study caches.
+    with tempfile.TemporaryDirectory() if local_cache is not None else nullcontext() as home:
+        if home:
+            env.update(HOME=home, XDG_CACHE_HOME=home, SKB_DATA_DIRECTORY=home, MPLCONFIGDIR=home)
+        run = subprocess.run(
+            [sys.executable, "-B", "-m", entry],
+            cwd=HERE.parents[1],
+            env=env,
+            check=True,
+            input=_payload(ordered, seed, methods),
+            stdout=subprocess.PIPE,
+        )
     with np.load(io.BytesIO(run.stdout), allow_pickle=False) as data:
         if set(data.files) != set(methods) | {m + "_seconds" for m in methods}:
             raise ValueError("Unexpected response from model process")

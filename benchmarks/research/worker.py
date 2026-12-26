@@ -21,8 +21,8 @@ def _audit(event, args):
         raise PermissionError("Data files are unavailable to generators")
 
 
-def main():
-    sys.addaudithook(_audit)
+def serve(allowed, draw):
+    """Return only per-column positions and timings over the parent process pipe."""
     with np.load(io.BytesIO(sys.stdin.buffer.read()), allow_pickle=False) as data:
         if set(data.files) != {"values", "categories", "seed", "methods"}:
             raise ValueError("Unexpected training payload")
@@ -30,13 +30,13 @@ def main():
         frame.columns = [f"c{i}" for i in range(frame.shape[1])]
         categories = frame.columns[data["categories"]].tolist()
         seed, methods = int(data["seed"]), tuple(data["methods"].tolist())
-    if not set(methods) <= set(METHODS):
+    if not set(methods) <= set(allowed):
         raise ValueError("Invalid model")
     # Return positions within each training column. No generated files on disk.
     keys = [pd.Index(frame[c].drop_duplicates()) for c in frame]
     positions = [np.flatnonzero(~frame[c].duplicated()) for c in frame]
     output = {}
-    for name, sample, elapsed in generate(frame, categories, seed, methods):
+    for name, sample, elapsed in draw(frame, categories, seed, methods):
         indices = np.empty(frame.shape, dtype=np.int32)
         for j, c in enumerate(frame):
             level = keys[j].get_indexer(sample[c])
@@ -51,4 +51,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.addaudithook(_audit)
+    serve(METHODS, generate)
