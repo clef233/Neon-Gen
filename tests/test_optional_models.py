@@ -112,7 +112,10 @@ def test_v4_adapter_uses_requested_version_and_excludes_columns(monkeypatch):
         {"name": ["private"] * 6, "group": ["yes", "no"] * 3, "answer": [10, 20] * 3}
     )
     settings = Options(method="tabpfn-v4", n_samples=20, seed=1, exclude=["name"])
-    out, report = generate_report(data, settings, allow_remote=True)
+    with patch("neongen.hosted.estimate") as estimate:
+        out, report = generate_report(data, settings, allow_remote=True)
+        estimate.assert_called_once_with(6, [2, 2], 20, 10000)
+        estimate.return_value.check.assert_called_once()
     constructor.create_default_for_version.assert_called_once_with(
         "v4", n_estimators=1, random_state=1, categorical_features_indices=[0]
     )

@@ -7,14 +7,20 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from .engine import METHODS, Options, generate_report
+from .engine import METHODS, Options, estimate_hosted, generate_report
 from .tables import MAX_FILE, export_table, read_table
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Neon-Gen · 合成问卷数据，仅限模拟与测试")
     parser.add_argument("input", type=Path, help="CSV 或 XLSX 表格")
-    parser.add_argument("-o", "--output", type=Path, required=True, help="合成数据 .csv 或 .xlsx")
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("-o", "--output", type=Path, help="合成数据 .csv 或 .xlsx")
+    action.add_argument(
+        "--estimate-only",
+        action="store_true",
+        help="仅向 Prior Labs 发送维度和配置查价，不上传数据行",
+    )
     parser.add_argument("--report", type=Path, help="可选的 .json 评测报告（包含题目和选项）")
     parser.add_argument("--method", choices=METHODS, default="cart")
     parser.add_argument("--rows", type=int, default=100)
@@ -50,8 +56,10 @@ def main(argv=None):
         help="授权 TabPFN-4 将编码数据发送至 Prior Labs，可能产生费用",
     )
     args = parser.parse_args(argv)
-    extension = args.output.suffix.lower()
-    if extension not in {".csv", ".xlsx"} or (
+    if args.estimate_only and (args.method != "tabpfn-v4" or not args.allow_remote or args.report):
+        parser.error("--estimate-only 需要 --method tabpfn-v4 --allow-remote，不能输出报告")
+    extension = args.output.suffix.lower() if args.output else None
+    if (args.output and extension not in {".csv", ".xlsx"}) or (
         args.report and args.report.suffix.lower() != ".json"
     ):
         parser.error("输出请使用 .csv 或 .xlsx，报告请使用 .json")
@@ -81,6 +89,18 @@ def main(argv=None):
         )
         with args.input.open("rb") as stream:
             frame = read_table(args.input.name, stream.read(MAX_FILE + 1))
+        if args.estimate_only:
+            quote = estimate_hosted(frame, settings, allow_remote=args.allow_remote)
+            print(
+                f"TabPFN-4 · 预计 {quote.requests:,} 次预测 · {quote.tokens:,} tokens"
+                " · 未上传数据行，未预留额度"
+            )
+            if quote.grouped:
+                print("多级分类按所有子组均预测完整批次估算，实际用量可能更低。")
+            if quote.remaining is not None:
+                print(f"日、月额度中当前可用 {quote.remaining:,} tokens")
+            quote.check()
+            return
         synthetic, report = generate_report(frame, settings, allow_remote=args.allow_remote)
         report_json = json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2)
         payload = export_table(synthetic, extension)

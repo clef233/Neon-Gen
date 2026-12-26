@@ -194,6 +194,22 @@ def _prepare(data, options):
     return train, cats, held
 
 
+def estimate_hosted(data: pd.DataFrame, options: Options, *, allow_remote=False):
+    if options.method != "tabpfn-v4":
+        raise ValueError("仅支持 TabPFN-4 托管报价")
+    from tabpfn_generator import TabPFNGenerator
+
+    train, cats, _ = _prepare(data, options)
+    model = TabPFNGenerator(
+        version="v4",
+        seed=options.seed,
+        context_rows=options.context_rows,
+        allow_remote=allow_remote,
+    )
+    model.train(model.prepare_data(train, cats))
+    return model.estimate(options.n_samples)
+
+
 def synthesize(data: pd.DataFrame, options: Options, *, allow_remote=False) -> pd.DataFrame:
     train, cats, _ = _prepare(data, options)
     return _generate(train, cats, options, allow_remote)[0]

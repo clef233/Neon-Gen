@@ -117,31 +117,59 @@ class TabPFNGenerator(DataGenerator):
             result[start : start + len(block)] = classes[idx]
         return result
 
+    def _target(self, name, column):
+        if name in self.categorical_columns:
+            return pd.factorize(column, use_na_sentinel=False)
+        codes = (
+            pd.factorize(column)[0]
+            if column.nunique() <= 9
+            else bin_numbers(column, column, bins=9)
+        )
+        return codes, None
+
+    def estimate(self, n_samples):
+        """Price just the request shapes, before sending any training examples."""
+        if self.version != "v4" or self.context is None or n_samples < 1:
+            raise ValueError("请先准备 TabPFN-4 上下文，并指定正数样本量")
+        from neongen.hosted import estimate
+
+        # A variable numeric prefix can have a single target bin (many ties) but
+        # its raw training features still vary. Budget it as variable throughout.
+        classes = [
+            v.nunique(dropna=False)
+            if k in self.categorical_columns
+            else min(10, v.nunique(dropna=False))
+            for k, v in self.context.items()
+        ]
+        return estimate(len(self.context), classes, n_samples, self.batch_rows)
+
     def generate(self, n_samples):
         if self.context is None or n_samples < 1:
             raise ValueError("请先训练模型，并指定正数样本量")
+        if self.version == "v4":
+            self.estimate(n_samples).check()
+            try:
+                return self._generate(n_samples)
+            except Exception:  # noqa: BLE001 - suppress SDK response details
+                raise RuntimeError(
+                    "TabPFN-4 推理未完成。部分请求可能已经计费，请先核对服务用量。"
+                ) from None
+        return self._generate(n_samples)
+
+    def _generate(self, n_samples):
         train_x = np.empty((len(self.context), 0))
         test_x = np.empty((n_samples, 0))
         categorical_indices = []
         generated = {}
         for i, (name, column) in enumerate(self.context.items()):
-            categorical = name in self.categorical_columns
-            if categorical:
-                codes, values = pd.factorize(column, use_na_sentinel=False)
-            else:
-                numbers = column.to_numpy(dtype=float, na_value=np.nan)
-                # Up to nine target classes plus an explicit missing class.
-                codes = (
-                    pd.factorize(column)[0]
-                    if column.nunique() <= 9
-                    else bin_numbers(column, column, bins=9)
-                )
+            codes, values = self._target(name, column)
             chosen = self._draw_codes(train_x, test_x, codes, categorical_indices)
-            if categorical:
+            if values is not None:
                 generated[name] = pd.Series(values.take(chosen), dtype=column.dtype)
                 train_feature, test_feature = codes, chosen
                 categorical_indices.append(i)
             else:
+                numbers = column.to_numpy(dtype=float, na_value=np.nan)
                 donor_rows = np.empty(n_samples, dtype=int)
                 for label in np.unique(chosen):
                     mask = chosen == label
