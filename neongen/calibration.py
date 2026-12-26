@@ -79,7 +79,41 @@ def _target(observed, margins, offsets, col, n, m):
     return np.sqrt(target.ravel() + 0.5)
 
 
-def _exchange(syn, raw, positions, known, column, target, observed, current, left, right):
+class _FrequentPairs:
+    """Compact training support for common *unbinned* values, including frequent nulls."""
+
+    def __init__(self, exact, n):
+        limit = max(12, (n + 511) // 512)
+        self.offsets = [0]
+        levels = np.empty_like(exact)
+        for i in range(exact.shape[1]):
+            counts = np.bincount(exact[:n, i])
+            common = counts >= limit
+            # Reserve the first code per column for rare values. They are exempt.
+            local = np.where(common, common.cumsum(), 0)
+            levels[:, i] = self.offsets[-1] + local[exact[:, i]]
+            self.offsets.append(self.offsets[-1] + 1 + int(common.sum()))
+        self.train, self.sample = levels[:n], levels[n:]
+
+    def prepare(self, col):
+        self.offset = self.offsets[col]
+        stop = self.offsets[col + 1]
+        allowed = np.zeros((stop - self.offset, self.offsets[-1]), dtype=bool)
+        allowed[self.train[:, col, None] - self.offset, self.train] = True
+        allowed[0, :] = True
+        allowed[:, self.offsets[:-1]] = True
+        allowed[:, self.offset : stop] = True  # Do not compare a column with itself.
+        self.allowed = allowed
+
+    def permits(self, left, right, col):
+        # The two panels use all other columns of the receiving row.
+        x, y = self.sample[left], self.sample[right]
+        return self.allowed[x[:, col, None] - self.offset, y].all(axis=1) & self.allowed[
+            y[:, col, None] - self.offset, x
+        ].all(axis=1)
+
+
+def _exchange(syn, raw, positions, known, column, target, observed, current, left, right, support):
     """Apply a disjoint set of swaps only if their combined loss decreases."""
     col, others, offsets = column
     width = offsets[-1]
@@ -100,6 +134,8 @@ def _exchange(syn, raw, positions, known, column, target, observed, current, lef
     take = target * (np.sqrt(np.maximum(0, current - 0.5)) - root)
     gains = ((add[after] + take[before]) * ~same).sum(axis=1)
     keep = np.flatnonzero(valid & (gains > 1e-10))
+    if support is not None:
+        keep = keep[support.permits(left[keep], right[keep], col)]
     if not len(keep):
         return
     # Veto a swap creating any exact training row, including a duplicate. Existing
@@ -117,19 +153,23 @@ def _exchange(syn, raw, positions, known, column, target, observed, current, lef
         if gain > 1e-9:
             current += change
             lrow, rrow = left[keep], right[keep]
-            for table in (syn, raw, positions):
+            tables = [syn, raw, positions]
+            if support is not None:
+                tables.append(support.sample)
+            for table in tables:
                 table[lrow, col], table[rrow, col] = table[rrow, col], table[lrow, col]
             return
         keep = keep[: len(keep) // 2]
 
 
-def calibrate_pairs(train, sample, categories, seed):
+def calibrate_pairs(train, sample, categories, seed, *, guard_pairs=False):
     """Rearrange a CART sample without changing the values available in any column."""
     n, d = train.shape
     m = len(sample)
     if d < 2 or m < 2:
         return sample.copy()
     codes, exact, offsets = _encode(train, sample, categories)
+    support = _FrequentPairs(exact, n) if guard_pairs else None
     source, syn, raw = codes[:n], codes[n:], exact[n:]
     known = np.unique(_keys(exact[:n]))
     margins = np.bincount(source.ravel(), minlength=offsets[-1]).astype(float)
@@ -149,6 +189,8 @@ def calibrate_pairs(train, sample, categories, seed):
             observed = _counts(source, *column)
             current = _counts(syn, *column)
             target = _target(observed, margins, offsets, col, n, m)
+            if support is not None:
+                support.prepare(col)
             for start in range(0, len(left), batch):
                 chunk = slice(start, start + batch)
                 _exchange(
@@ -162,6 +204,7 @@ def calibrate_pairs(train, sample, categories, seed):
                     current,
                     left[chunk],
                     right[chunk],
+                    support,
                 )
     return pd.DataFrame(
         {c: sample[c].iloc[positions[:, i]].reset_index(drop=True) for i, c in enumerate(sample)}

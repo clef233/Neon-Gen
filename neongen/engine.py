@@ -37,6 +37,7 @@ class Options(BaseModel):
     joint: list[str] = Field(default_factory=list)
     balanced: bool = False
     calibrate: bool = False
+    guard_pairs: bool = False
     avoid_matches: bool = False
     holdout: int = Field(default=0, ge=0, le=50)
     min_leaf: int | None = Field(default=None, ge=1, le=100_000)
@@ -53,6 +54,8 @@ class Options(BaseModel):
             raise ValueError("均衡抽样仅适用于 CART")
         if self.calibrate and (self.method != "cart" or self.joint):
             raise ValueError("题对校准仅适用于未设置人工联动的 CART")
+        if self.guard_pairs and not self.calibrate:
+            raise ValueError("检查常见取值组合需要启用题对校准")
         if self.method == "ctgan" and (self.batch_size % 2 or self.batch_size % self.pac):
             raise ValueError("批次大小必须为偶数，且能被 PAC 整除")
         if self.method == "tabpfn-v2" and self.context_rows > 1000:
@@ -104,7 +107,7 @@ def _sample(train, cats, opts, allow_remote):
         if opts.calibrate:
             from .calibration import calibrate_pairs
 
-            return calibrate_pairs(train, sample, cats, seed)
+            return calibrate_pairs(train, sample, cats, seed, guard_pairs=opts.guard_pairs)
         return sample
     if opts.method == "chow-liu":
         return sampling.chow_liu(train, cats, size, seed)
@@ -216,6 +219,10 @@ def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False)
         report["warnings"].append(
             "实验性题对校准已启用。交换可能改变多题关系和跳题逻辑，"
             "也可能保留训练集的偶然关联。请用留出数据复核，不能据此保证匿名。"
+        )
+    if options.guard_pairs:
+        report["warnings"].append(
+            "校准中已检查常见取值的组合。原有冲突、稀有取值及涉及三列以上的规则仍需核查。"
         )
     if report["matched_rows"]:
         report["warnings"].append(
