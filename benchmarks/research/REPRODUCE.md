@@ -17,6 +17,8 @@ python -m benchmarks.research.verify
 
 [企业主调查](WIDE.md)包含 15 个完整条件，每个条件检查 8,385 个列对。`python -m benchmarks.research.wide_results` 从同一份归档输出均值和分种子的配对差值。
 
+`training_import` 为[单独解析训练行的更正值](SCHEMA_RESULTS.md)。旧版完整结果对照保留在顶层。`python -m benchmarks.research.schema_results` 检查更正划分、未变化对照和完整配对，输出两种口径下的变化。
+
 ## 同一组公开调查
 
 开发期的原始表与验证表分目录保存。使用临时目录，避免上传输入与输出。下面的 Git 命令只导出当时的生成和评分源文件，不复制旧成绩。`LAB` 是[验证开始前的提交](https://github.com/clef233/Neon-Gen/tree/0f796b19f155ff627821e899a8020d63bd721cc3)。

@@ -1,5 +1,7 @@
 # 训练行单独解析的更正方案
 
+[按本方案得到的结果](SCHEMA_RESULTS.md) · [重跑前的固定版本](https://github.com/clef233/Neon-Gen/tree/1df8bc67b3d68ff0dd0a145533e732a0d8610ecd/benchmarks/research)
+
 2026-12-26 UTC。[十二份调查](RESULTS.md)已公开，[TabPFN 3.5](PFN_PLAN.md)仍在按原方案运行。这次检查起因是整表导入 CSV 时，训练外的回答也可能影响列被判断为数值还是文本。此处先记录发现和更正规则，尚未用更正流程计算模型分数。既有结果、开发选择、验证条件、输入文件与种子均保留。
 
 ## 已发现的依赖

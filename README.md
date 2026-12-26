@@ -103,7 +103,7 @@ print(report["pair_tv"], report["train_match"])
 
 第一轮突出展示过人工指定题组的结果，部分设计参考了已看到的分数。现已单列定向实验，评测页默认隐藏这些配置。后续[无联动复评](benchmarks/AUDIT_RESULTS.md)固定生成器，在两份新调查上比较所有题对，并逐题预测。均衡抽样减小了平均题对误差，但也出现个别任务退步和较高的原记录重合率。可按[复现步骤](benchmarks/AUDIT_REPRODUCE.md)换用自己的 CSV 或 XLSX 进行同样的检查。
 
-后续研究用四份开发数据选出自适应依赖树，再用十二份调查检验。相对带校准和常见值检查的均衡 CART，原列序逐题预测的 Brier 误差从 0.217885 降至 0.216641，八份改善、四份退步。[输入复查](benchmarks/research/SCHEMA_PLAN.md)发现原验证中三个划分的列类型受训练外数据影响，以上为整表解析原值。换到全国 ACS，依赖树每次平均有 974 行触发年龄逻辑冲突。如何取舍可查[跨调查验证](benchmarks/research/RESULTS.md)和[已知基准复查](benchmarks/research/EXTERNAL.md)。NIST SDNist 2.5、TabSyn 的 Adult 评分流程、CGSS 两年问卷、美国 GSS 和人格量表的第一轮结果见[实验说明](benchmarks/README.md)。
+后续研究用四份开发数据选出自适应依赖树，再用十二份调查检验。相对带校准和常见值检查的均衡 CART，原列序逐题预测的 Brier 误差从 0.217888 降至 0.216670，八份改善、四份退步。这里使用[训练行单独解析后的更正结果](benchmarks/research/SCHEMA_RESULTS.md)。原验证中三个划分的列类型受训练外数据影响，原值和更正值可以在报告内切换。换到全国 ACS，依赖树每次平均有 974 行触发年龄逻辑冲突。如何取舍可查[跨调查验证](benchmarks/research/RESULTS.md)和[已知基准复查](benchmarks/research/EXTERNAL.md)。NIST SDNist 2.5、TabSyn 的 Adult 评分流程、CGSS 两年问卷、美国 GSS 和人格量表的第一轮结果见[实验说明](benchmarks/README.md)。
 
 **如果关心回归分析，请直接验证斜率。** 在[另外六份调查](benchmarks/research/COEFFICIENT_RESULTS.md)中，依赖树相对上述参照的留出斜率误差全部上升，平均从 1.616 增至 1.926 个训练标准误。未校准的均衡 CART 为 1.514，但原行重合率也更高。以上差异不能用于推断因果效应。
 

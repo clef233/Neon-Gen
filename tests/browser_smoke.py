@@ -300,7 +300,13 @@ def check_app(browser, url, width, folder):
     expect(page.locator("#candidate")).to_have_value("tree-adaptive")
     expect(page.locator("#baseline")).to_have_value("balanced-guarded")
     expect(page.locator("#primary-counts")).to_have_text("8 / 0 / 4")
+    expect(page.locator("#primary-gap")).to_have_text("-0.001218")
+    expect(page.locator("#schema-note")).to_contain_text("训练行")
+    page.check("#whole-file")
     expect(page.locator("#primary-gap")).to_have_text("-0.001244")
+    expect(page.locator("#schema-note")).to_contain_text("更正前")
+    page.uncheck("#whole-file")
+    expect(page.locator("#primary-gap")).to_have_text("-0.001218")
     expect(page.locator("#missing-note")).to_contain_text("90/120")
     expect(page.locator("#seed-scores tbody tr")).to_have_count(12)
     expect(page.locator("#wins")).to_have_text("8 / 0 / 4")
@@ -313,6 +319,7 @@ def check_app(browser, url, width, folder):
     page.select_option("#metric", "distance_auc")
     expect(page.locator("#pair-metric")).to_contain_text("0.5")
     page.click('#studies [value="wide"]')
+    expect(page.locator("#schema-controls")).to_be_hidden()
     source = Path(__file__).resolve().parents[1] / "benchmarks/research/records/wide.csv"
     with source.open(encoding="utf-8") as f:
         calibrated = [r for r in csv.DictReader(f) if r["method"] == "balanced-guarded"]

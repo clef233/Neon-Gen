@@ -112,3 +112,5 @@ benchmark-results.json
 !benchmarks/research/records/coefficient_slopes.csv.gz
 !benchmarks/research/records/schema_inputs.csv
 !benchmarks/research/records/wide.csv
+!benchmarks/research/records/schema_validation_runs.csv.gz
+!benchmarks/research/records/schema_validation_tasks.csv.gz

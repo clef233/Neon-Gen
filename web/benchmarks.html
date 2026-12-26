@@ -140,6 +140,10 @@
   </div>
   <noscript>请启用 JavaScript 查看交互式结果。逐次评分也可在项目的 benchmarks/scores 目录查看。</noscript>
   <div id="studies" role="group" aria-label="选择实验"></div>
+  <div id="schema-controls" class="linked-controls" hidden>
+    <label><input id="whole-file" type="checkbox">复查更正前的分数（整表推断类型）</label>
+    <p id="schema-note" class="context" aria-live="polite"></p>
+  </div>
   <div id="study-summary" class="card study-summary" hidden>
     <div><span id="primary-metric"></span><strong id="primary-gap"></strong></div>
     <div><span>下降 / 持平 / 上升</span><strong id="primary-counts"></strong></div>

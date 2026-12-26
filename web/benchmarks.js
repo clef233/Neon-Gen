@@ -147,7 +147,7 @@ const scenarios = {
     reading: "主比较为自适应依赖树和均衡 CART 加校准检查。先在每份表内平均各划分，再对调查等权平均。其余方法仅作补充比较。",
     linked: "只传编号后的训练值和类型，所有列轮流参与。每次生成完成后才确定可预测的目标。无指定联动。",
     limits: "不是第三方盲测。依赖树在存在单例值的 90 个原列序划分中保留了全部单例值。整行重合较低也不能保证匿名。",
-    origin: research + "RESULTS.md"
+    origin: research + "SCHEMA_RESULTS.md"
   },
   wide: {
     label: "NIST · SBO", title: "企业主调查 · 跨州留出", choices: {sbo: "完整 130 列"},
@@ -553,13 +553,19 @@ function calibrationScope() {
     (subset[0].reference_gap == null ? "" : "，含新组合的行 " + percent("reference_gap")) + "。";
 }
 
+function records() {
+  const rows = scores[selected];
+  if (!$("whole-file").checked) return rows;
+  return rows.map(row => row.whole_file ? {...row, ...row.whole_file} : row);
+}
+
 function missingCoverage(absent) {
   const note = $("missing-note");
   note.hidden = !absent.length || !scenarios[selected].primary;
   if (note.hidden) return;
   // Count distinct survey/split pairs, even in a view of per-survey means.
   const suffix = $("scenario").value.slice(3);
-  const rows = acrossStudies() ? scores[selected].filter(
+  const rows = acrossStudies() ? records().filter(
     r => !r.dataset.startsWith("all-") && r.dataset.endsWith(suffix)
   ) : subset;
   const split = r => r.dataset + "/" + r.seed;
@@ -574,7 +580,12 @@ function missingCoverage(absent) {
 function scope() {
   const plan = scenarios[selected];
   const code = $("scenario").value;
-  subset = scores[selected].filter(r => scopeKey(r) === code);
+  subset = records().filter(r => scopeKey(r) === code);
+  if (!$("schema-controls").hidden) {
+    $("schema-note").textContent = $("whole-file").checked ?
+      "正在查看更正前的成绩。yrbss 有三个划分受训练外选项影响，年级被整表判作分类。" :
+      "当前以训练行判断类型。重新计算受影响的三个划分，其余划分沿用输入相同的原分数。";
+  }
   const sizes = [...new Set(subset.map(r => r.n || r.rows || 4096))].sort((a,b) => a-b);
   const current = Number($("size").value);
   const pref = sizes.includes(current) ? current : sizes.includes(512) ? 512 : sizes[0];
@@ -619,6 +630,8 @@ function choose(name) {
   $("size").replaceChildren();
   $("metric").replaceChildren();
   $("with-linked").checked = false;
+  $("whole-file").checked = false;
+  $("schema-controls").hidden = !scores[name].some(r => r.whole_file);
   $("filtered-only").checked = false;
   $("candidate").replaceChildren();
   $("baseline").replaceChildren();
@@ -646,6 +659,7 @@ for (const [name, plan] of Object.entries(scenarios)) {
 $("metric").onchange = render;
 $("history-method").onchange = $("history-cohort").onchange = historicalComparison;
 $("with-linked").onchange = scope;
+$("whole-file").onchange = scope;
 $("filtered-only").onchange = scope;
 $("candidate").onchange = $("baseline").onchange = compare;
 $("scenario").onchange = () => {

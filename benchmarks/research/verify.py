@@ -108,12 +108,24 @@ def limited_domain(directory=RECORDS):
 
 def supplements(directory=RECORDS):
     """Require the entire published design, including unavailable measurements."""
-    from . import coefficient_results, transfer_results, wide_results
+    from . import coefficient_results, schema_results, transfer_results, wide_results
 
     transfer, tasks = transfer_results.archive(directory)
     coefficients, slopes = coefficient_results.archive(directory)
     wide = wide_results.check(pd.read_csv(directory / "wide.csv"))
+    changed, controls = schema_results.plan(directory)
+    _, (scores, details) = schema_results.archive(directory=directory)
+    selected = json.loads((directory / "selection.json").read_text())
+    info, studies, passed = analysis.compare(scores, selected)
     return {
+        "training_import": {
+            "validation": (len(scores), len(details)),
+            "changed_splits": len(changed),
+            "verified_controls": len(controls),
+            "brier_difference": float(info.loc["brier", "difference"]),
+            "met_standard": passed,
+            **sensitivity(studies.brier),
+        },
         "wide": (len(wide), int(wide.pairs.iloc[0])),
         "transfer": (len(transfer), len(tasks)),
         "transfer_missing_tasks": int(tasks.status.ne("ok").sum()),

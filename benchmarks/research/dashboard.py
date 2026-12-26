@@ -65,12 +65,33 @@ def _paired(scores, keys, *, nullable=("rare_overlap",), aggregate=True):
     return records
 
 
+def _with_original_scores(before, corrected, keys, *, nullable=("rare_overlap",)):
+    """Include only changed public metrics. Pair by identifiers, never by position."""
+
+    def key(row):
+        return row["dataset"], row["seed"], row["n"], row["method"]
+
+    lookup = {key(row): row for row in _paired(before, keys, nullable=nullable)}
+    current = _paired(corrected, keys, nullable=nullable)
+    for row in current:
+        old = lookup.pop(key(row))
+        if row.get("label") != old.get("label"):
+            raise ValueError("Different survey labels across parser versions")
+        changed = {k: v for k, v in old.items() if v != row[k]}
+        if changed:
+            row["whole_file"] = changed
+    if lookup:
+        raise ValueError("Unmatched original result")
+    return current
+
+
 def validation():
-    scores = pd.read_csv(RECORDS / "validation.csv.gz")
-    analysis._check(scores, False)
-    if not scores.status.eq("ok").all():
+    from . import schema_results
+
+    (before, _), (scores, _) = schema_results.archive(directory=RECORDS)
+    if not scores.status.eq("ok").all() or not before.status.eq("ok").all():
         raise ValueError("Do not summarize incomplete runs")
-    return _paired(scores, PUBLIC)
+    return _with_original_scores(before, scores, PUBLIC)
 
 
 def _custom(directory, detail, validate):
