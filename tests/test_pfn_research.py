@@ -115,7 +115,8 @@ def test_real_checkpoint_ignores_changed_holdout(model):
 
 @pytest.mark.optional
 @pytest.mark.parametrize("model", pfn_worker.MODELS)
-def test_real_checkpoint_cli_export_ignores_holdout_fractions(model, tmp_path):
+@pytest.mark.parametrize("generation_seed", [47, 29], ids=["coupled", "fixed-split"])
+def test_real_checkpoint_cli_export_ignores_holdout_fractions(model, generation_seed, tmp_path):
     """Exercise file parsing and export as well as actual local model inference."""
     from neongen.engine import Options, _holdout_positions
 
@@ -170,7 +171,8 @@ def test_real_checkpoint_cli_export_ignores_holdout_fractions(model, tmp_path):
                 "--summary",
                 str(summary),
                 "--seed",
-                "47",
+                str(generation_seed),
+                *(["--split-seed", "47"] if generation_seed != 47 else []),
                 "--holdout",
                 "25",
                 "--rows",

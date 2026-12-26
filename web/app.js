@@ -73,7 +73,7 @@ function fields() {
   $("joint").replaceChildren();
   state.columns = state.data.columns.map(c => ({...c, type: c.numeric ? "numerical" : "categorical", key: ""}));
   $("holdout-group").replaceChildren(...options([["", "按行随机"],
-    ...state.columns.map(c => [c.name, "按「" + c.name + "」整组留出"])], ""));
+    ...state.columns.map(c => [c.name, "按「" + c.name + "」分组"])], ""));
   for (const column of state.columns) {
     const row = body.insertRow();
     const name = el("td", column.name);
@@ -121,13 +121,15 @@ function fields() {
 function updatePartition() {
   const enabled = $("holdout").checked;
   $("split-controls").hidden = !enabled;
+  $("split-seed").disabled = !enabled;
   const group = $("holdout-group");
   if (!enabled) group.value = "";
   const selected = group.value;
+  group.title = selected || "按行随机";
   if (!state.data) return;
   for (const c of state.columns) c.setGrouping(c.name === selected);
   $("split-explanation").textContent = selected ?
-    "同组只进一侧，行数可能偏离 20%。分组列自动排除，切换后仍保留排除状态，可在字段设置中恢复。" :
+    "「" + selected + "」同组只进一侧，行数可能偏离 20%。此列自动排除，切换后可在字段设置中恢复。" :
     "有重复受访者、家庭或学校时，可用匿名编号整组划分。程序会核对单读训练行时的字段类型。";
   original();
 }
@@ -183,6 +185,7 @@ function readSettings() {
     method, n_samples: $("rows").valueAsNumber, seed: $("seed").valueAsNumber,
     avoid_matches: method !== "ctgan" && $("avoid").checked,
     holdout: $("holdout").checked ? 20 : 0,
+    split_seed: $("holdout").checked && $("split-seed").value !== "" ? $("split-seed").valueAsNumber : null,
     holdout_group: $("holdout").checked ? $("holdout-group").value || null : null,
     categorical: names(c => c.type === "categorical"), exclude: names(c => c.type === "exclude"),
     as_text: names(c => c.asText),
@@ -217,6 +220,8 @@ function validate() {
   if (!s.calibrate && s.method === "cart") $("guard-pairs").checked = false;
   let issue = "";
   if (!active.length) issue = "请在字段设置中保留至少一列。";
+  else if (s.holdout && !$("split-seed").validity.valid)
+    issue = "划分种子请留空，或输入 0 至 4294967295 之间的整数。";
   else if (group && (state.data.rows < 4 || group.unique + (group.missing > 0) < 2))
     issue = "整组留出至少需要四行和两个不同的组。";
   else if (s.holdout && !group && held < 2) issue = "按行留出验证至少需要 8 行数据。";

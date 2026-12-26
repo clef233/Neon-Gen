@@ -29,6 +29,80 @@ def content(frame, suffix):
     return export_table(frame, suffix)
 
 
+@pytest.mark.parametrize("key", [None, "key"])
+@pytest.mark.parametrize("partition", [0, 2**32 - 1])
+def test_generation_seed_does_not_change_fixed_splits_or_proximity_controls(key, partition):
+    data = sample(200)
+    data["ordinal"] = np.random.default_rng(4).normal(size=len(data))
+    data.index = np.arange(len(data)) // 3
+    base = Options(seed=partition, holdout=20, holdout_group=key)
+    original = generate_report(data, base)
+    assert original[1]["settings"]["split_seed"] == partition
+    locked = base.model_copy(update={"split_seed": partition})
+    same = generate_report(data, locked)
+    pd.testing.assert_frame_equal(original[0], same[0], check_exact=True)
+    assert original[1] == same[1]
+    expected = _holdout_positions(data, base)
+    for method in ("cart", "independent", "chow-liu"):
+        settings = locked.model_copy(update={"seed": 37, "method": method})
+        a, b, stats = _holdout_positions(data, settings)
+        np.testing.assert_array_equal(expected[0], a)
+        np.testing.assert_array_equal(expected[1], b)
+        assert stats == expected[2]
+        if key:
+            assert set(data[key].iloc[a]).isdisjoint(data[key].iloc[b])
+        output, report = generate_report(data, settings)
+        assert not output.equals(original[0])
+        assert report["proximity"]["control"] == original[1]["proximity"]["control"]
+        assert report["settings"]["seed"] == 37
+        assert report["settings"]["split_seed"] == partition
+    moved = locked.model_copy(update={"split_seed": 37})
+    assert set(_holdout_positions(data, moved)[1]) != set(expected[1])
+
+
+@pytest.mark.parametrize("value", [-1, 2**32, 1.5, False, "17"])
+def test_only_unsigned_numeric_split_seeds(value):
+    with pytest.raises(ValueError):
+        Options(split_seed=value, holdout=20)
+
+
+def test_split_seed_requires_holdout_and_matches_web_cli(tmp_path):
+    with pytest.raises(ValueError, match="留出"):
+        Options(split_seed=0)
+    raw = content(sample(), ".csv")
+    src = tmp_path / "input.csv"
+    src.write_bytes(raw)
+    full = tmp_path / "full.json"
+    cli.main(
+        [
+            str(src),
+            "-o",
+            str(tmp_path / "out.csv"),
+            "--report",
+            str(full),
+            "--holdout",
+            "25",
+            "--holdout-group",
+            "key",
+            "--split-seed",
+            "0",
+            "--seed",
+            "29",
+        ]
+    )
+    settings = {"seed": 29, "split_seed": 0, "holdout": 25, "holdout_group": "key"}
+    with TestClient(app.app) as client:
+        result = client.post(
+            "/api/generate", files={"file": (src.name, raw)}, data={"options": json.dumps(settings)}
+        )
+        assert result.status_code == 200
+        data = result.json()
+        assert data["report"] == json.loads(full.read_text(encoding="utf-8"))
+        assert data["report"]["settings"]["split_seed"] == 0
+        assert data["report"]["settings"]["seed"] == 29
+        assert not {"seed", "split_seed", "holdout_group"}.intersection(data["summary"])
+
+
 @pytest.mark.parametrize("group", [None, "key"])
 @pytest.mark.parametrize("suffix", [".csv", ".xlsx"])
 @pytest.mark.parametrize("novel", ["text-only-in-test", "001"])
@@ -133,6 +207,10 @@ def test_no_unintentional_remote_request_on_conflict(monkeypatch, tmp_path, caps
                 str(source),
                 "--holdout",
                 "20",
+                "--seed",
+                "11",
+                "--split-seed",
+                "42",
                 "--method",
                 "tabpfn-v4",
                 "--allow-remote",

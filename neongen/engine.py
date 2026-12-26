@@ -46,6 +46,7 @@ class Options(BaseModel):
     guard_pairs: bool = False
     avoid_matches: bool = False
     holdout: int = Field(default=0, ge=0, le=50)
+    split_seed: int | None = Field(default=None, ge=0, le=2**32 - 1)
     holdout_group: str | None = Field(default=None, exclude=True, repr=False)
     min_leaf: int | None = Field(default=None, ge=1, le=100_000)
     epochs: int = Field(default=500, ge=1, le=1000)
@@ -57,6 +58,8 @@ class Options(BaseModel):
 
     @model_validator(mode="after")
     def validate_model(self):
+        if self.split_seed is not None and not self.holdout:
+            raise ValueError("指定划分种子时请同时启用留出验证")
         if len(self.as_text) != len(set(self.as_text)) or set(self.as_text) & set(self.omitted):
             raise ValueError("按原文分类的列不能重复或同时作为排除列、分组列")
         if self.holdout_group is not None:
@@ -92,6 +95,11 @@ class Options(BaseModel):
             if self.local_weights is not None and not self.local_weights.strip():
                 raise ValueError("请提供本地权重目录")
         return self
+
+    @property
+    def partition_seed(self):
+        """Keep row membership and reference subsamples fixed across generation seeds."""
+        return self.seed if self.split_seed is None else self.split_seed
 
     @property
     def omitted(self):
@@ -272,7 +280,7 @@ def _holdout_positions(data, options):
     if len(data) < 4 or (key is None and size < 2):
         raise ValueError("训练和留出部分各需至少两行，请增加数据或调整留出比例")
     # Positional split so duplicate user indices never pull held-out rows into training.
-    rng = np.random.default_rng([options.seed, 1])
+    rng = np.random.default_rng([options.partition_seed, 1])
     if key is None:
         positions = rng.permutation(len(data))
         fitting, testing, stats = positions[size:], positions[:size], {}
@@ -353,7 +361,7 @@ def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False)
             "real": cronbach_alpha(train if held is None else held, options.scale, options.reverse),
             "synthetic": cronbach_alpha(generated, options.scale, options.reverse),
         }
-    report["settings"] = options.model_dump(exclude={"exclude"})
+    report["settings"] = options.model_dump(exclude={"exclude", "split_seed"})
     report["settings"]["categorical"] = cats
     if options.local_weights is not None:
         filename, digest = WEIGHTS[options.method]
@@ -384,6 +392,7 @@ def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False)
             "等量生成且不过滤时会保留训练中每列的所有原始取值，不能保证匿名。"
         )
     if held is not None:
+        report["settings"]["split_seed"] = options.partition_seed
         if split_info:
             report.update(split_info)
             if split_info.get("merged_group_labels"):
@@ -394,7 +403,7 @@ def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False)
             if group_labels(data[options.holdout_group]).isna().any():
                 report["warnings"].append("分组编号有缺失，所有缺失编号按同一组处理。")
         report["holdout_matches"] = int(row_matches(held, generated).sum())
-        report.update(holdout_checks(train, held, generated, cats, options.seed))
+        report.update(holdout_checks(train, held, generated, cats, options.partition_seed))
         if report["pairs"] and any(t.isna().to_numpy().any() for t in (train, held, generated)):
             response = compare_answers(train, held, generated, cats, details=True)
             details = response.pop("by_pair")

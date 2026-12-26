@@ -28,11 +28,14 @@ def main(argv=None):
     )
     parser.add_argument("--method", choices=METHODS, default="cart")
     parser.add_argument("--rows", type=int, default=100)
-    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--seed", type=int, default=42, help="生成种子，默认 42")
     parser.add_argument(
         "--holdout", type=int, default=0, help="留出验证百分比 0–50，默认使用训练集作参照"
     )
     parser.add_argument("--holdout-group", help="按此列整组留出，自动从建模与输出中排除")
+    parser.add_argument(
+        "--split-seed", type=int, help="固定留出划分与近邻参照抽样，默认跟随 --seed"
+    )
     parser.add_argument("--categorical", nargs="*", help="全部分类列名，默认自动识别非数值列")
     parser.add_argument("--as-text", nargs="+", default=[], help="按单元格原文读取并分类的列名")
     parser.add_argument("--exclude", nargs="+", default=[], help="合成前排除的列名")
@@ -99,6 +102,7 @@ def main(argv=None):
             n_samples=args.rows,
             seed=args.seed,
             holdout=args.holdout,
+            split_seed=args.split_seed,
             holdout_group=args.holdout_group,
             categorical=args.categorical,
             as_text=args.as_text,
@@ -171,7 +175,10 @@ def main(argv=None):
     for warning in report["warnings"]:
         print(warning, file=sys.stderr)
     if settings.holdout:
-        print(f"训练 {report['train_rows']:,} 行 · 评测使用留出的 {report['reference_rows']:,} 行")
+        print(
+            f"训练 {report['train_rows']:,} 行 · 评测使用留出的 {report['reference_rows']:,} 行"
+            f" · 划分种子 {settings.partition_seed}"
+        )
         if "train_groups" in report:
             print(
                 f"按组划分 · 训练 {report['train_groups']:,} 组 · 留出 {report['holdout_groups']:,} 组"

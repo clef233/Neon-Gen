@@ -232,7 +232,8 @@ export function renderReport(data, methodLabel) {
   if (settings.avoid_matches) tags.push("整行过滤");
   $("run-summary").textContent = methodLabel + (tags.length ? "（" + tags.join("、") + "）" : "") +
     " · " + number(r.train_rows) + (held ? " 行训练 · " + number(r.reference_rows) + " 行留出" : " 行输入") +
-    " → " + count + " 行合成 · 种子\u00A0" + settings.seed;
+    " → " + count + " 行合成 · 生成种子\u00A0" + settings.seed +
+    (held ? " · 划分种子\u00A0" + settings.split_seed : "");
   $("warnings").hidden = !r.warnings.length;
   $("warnings").querySelector("span").textContent = r.warnings.join(" ");
   $("metrics").replaceChildren(

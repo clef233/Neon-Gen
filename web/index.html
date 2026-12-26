@@ -107,8 +107,9 @@
               </div>
               <label class="check"><input type="checkbox" id="holdout">留出 20% 验证</label>
               <div id="split-controls" hidden>
-                <label for="holdout-group">划分方式</label>
-                <select id="holdout-group" aria-describedby="split-explanation"></select>
+                <label>划分方式<select id="holdout-group" aria-describedby="split-explanation"></select></label>
+                <label>划分种子<input id="split-seed" type="number" min="0" max="4294967295" placeholder="默认跟随随机种子" aria-describedby="split-seed-info" disabled></label>
+                <p id="split-seed-info">填入固定值，更换生成种子时沿用相同的留出行。预览基于全表。</p>
                 <p id="split-explanation"></p>
               </div>
               <label class="check" id="avoid-label"><input type="checkbox" id="avoid">过滤与训练记录完全重合的行</label>
@@ -201,6 +202,7 @@
     <p>每行代表一份回答。导入前删除姓名、电话和精确地址。把“不知道”“拒答”等特殊编码按研究方案处理为空值，或保留为分类选项。空单元格才算缺失。</p>
     <p>在「字段设置」里排除不参与合成的列。城市代码等没有大小顺序的数字应改为分类。计算同一量表的 Cronbach α 时，至少选两道数值题，并标记反向题。</p>
     <p>开启留出后，程序会比较单读训练行和整表读入的字段类型与训练取值。若不一致，请核对混用的编码。分类标签可改为「按原文分类」，直接读取 CSV 文本或 Excel 单元格的值。预览仍是自动识别的结果，Excel 的显示格式不会转成标签。</p>
+    <p>比较不同方法时可填写相同的划分种子，保持文件、行序和分组设置一致。留空时划分随随机种子变化。预览含全表信息，反复看留出分数调整方法会影响评测的独立性。</p>
     <h3>选择合成方法</h3>
     <dl id="methods-guide"></dl>
     <p>题对校准仅用训练数据估计题对分布。它保持这一批合成数据的单列取值和缺失数量，可能改变跳题逻辑、多题关系和稀有组合。校准不会主动删除原有重合，另选整行过滤会改变分布。</p>
