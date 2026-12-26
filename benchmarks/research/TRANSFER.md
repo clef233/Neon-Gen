@@ -1,6 +1,6 @@
 # 在未用过的数据上复查
 
-[预先确定的八表设计](TRANSFER_PLAN.md) · [生成器](transfer_models.py) · [独立评测](transfer.py) · [核验统计](transfer_results.py)
+[预先确定的八表设计](TRANSFER_PLAN.md) · [回归设计](COEFFICIENT_PLAN.md) · [生成器](transfer_models.py) · [独立评测](transfer.py) · [重跑原实验](SUPPLEMENT.md)
 
 ## 自有 CSV 或 XLSX
 
@@ -9,6 +9,7 @@
 ```bash
 python -m pip install -r requirements.txt
 python -m benchmarks.research.transfer --custom survey.csv --group 1 --output my-check
+python -m benchmarks.scorecard --directory my-check --output my-check.html
 ```
 
 请先在原表的副本上去除直接身份信息、自由文本、重复得分、答案的简单函数和无关元数据。保留 3 至 32 个实质字段。沿用工作台的[读表规则](../../README.md#处理问卷)。数字按数值处理，无序编号选项请先改为文本。至少 1,536 行，整组留出时可能需要更多。
@@ -16,6 +17,19 @@ python -m benchmarks.research.transfer --custom survey.csv --group 1 --output my
 - `--group 1` 表示第 1 列是家庭或受访者等分组键。按整组分配到切分的两侧，边界处不够放入训练的同组剩余行会舍弃。空编号当成同一组。分组列不参与建模或评分。如果每行确实独立且没有分组列，可省略此参数。行级随机切分不能替代按人、学校、时间等结构留出。
 - 只允许使用全新的输出目录。统一标为 `custom`。`runs.csv` 每个条件一行，`tasks.csv` 的 `target` 是去掉分组字段后的列位置，从 1 开始。结果中若有非零 `brier_missing` 或 `scaled_mae_missing`，须检查逐题状态，不能跳过缺分任务计算完整均值。没有这类任务时对应任务数为零、均值为空。
 - 输出可能透露调查行为、罕见回答的数量和研究结构，请将其当作内部研究资料。分组与近邻指标都没有提供匿名或差分隐私保证。
+
+## 复查回归斜率
+
+如果更关心统计关联能否在另一批受访者中复现，可以把同一张新表交给[回归评测](coefficients.py)。这套设计对样本量的要求更高。需要至少 2,048 行，训练与留出各 1,024 行，同一组不会出现在两侧。先检查十个划分的样本量，分组后不足会终止。示例以第一列为分组键。
+
+```bash
+python -m benchmarks.research.coefficients --custom survey.xlsx --group 1 --output my-slopes
+python -m benchmarks.scorecard --directory my-slopes --output my-slopes.html
+```
+
+训练值以编号列交给子进程，不告知文件名、题名、验证值或回归目标。每次合成完成后，按统一的[变量支持度规则](COEFFICIENT_PLAN.md)选择分析列，轮流用其余列解释每一列。平均三份表的斜率后和真实留出表比较，绝对差以真实训练回归的 HC1 标准误为单位。在全部斜率上取平均，越小越好。可同时看单份误差和真实训练表与留出表的差异。若只有不可用的列、完整案例不足或存在完全共线性，请检查 `runs.csv` 的 `status`。`slopes.csv` 留下逐项误差与位置，不含斜率原值。不能把三份表拼成三倍样本做显著性检验。
+
+两个入口都以 `custom` 为标识，不接受同时指定公开调查名。每种实验单独放在新目录。复评报告核对全部方法、原列序和随机列序以及十个划分。若任一方法缺分，界面隐藏对应指标，其他完整指标仍可查看。没有可用预测题或回归系数时，不能根据剩余指标判断这两项能力。报告不嵌入题名、预测题序号或逐条受访记录。公开基准的合并工具会拒收自有数据结果。
 
 ## 条件模型的构造
 

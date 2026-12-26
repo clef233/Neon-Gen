@@ -1,6 +1,5 @@
 """Estimate slope fidelity on matched surveys after all synthesis is complete."""
 
-import argparse
 import json
 from pathlib import Path
 
@@ -10,7 +9,7 @@ import pandas as pd
 from neongen.evaluation import row_matches
 
 from .coefficient_fit import ERRORS, METRICS, score
-from .protocol import checked_public, isolated, split
+from .protocol import isolated, paired_inputs, split
 from .run import rare_overlap
 from .transfer_models import COEFFICIENT_VARIANTS
 
@@ -90,28 +89,22 @@ def trial(study, frame, groups, repeat, *, n=1024):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, required=True)
-    parser.add_argument("--study", choices=SOURCES, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
-    frame, groups = checked_public(args.input, args.study, SOURCES[args.study])
-    args.output.mkdir(exist_ok=False)
+    label, frame, groups, output = paired_inputs(__doc__, SOURCES, base=21100, train=1024)
     scores, slopes = [], []
     for repeat in range(1, 11):
-        for record, details in trial(args.study, frame, groups, repeat):
+        for record, details in trial(label, frame, groups, repeat):
             scores.append(record)
             slopes.extend(details)
         for kind, rows, columns in (
             ("runs", scores, RUN_COLUMNS),
             ("slopes", slopes, SLOPE_COLUMNS),
         ):
-            dest = args.output / (kind + ".csv")
+            dest = output / (kind + ".csv")
             temp = dest.with_suffix(".tmp")
             pd.DataFrame(rows, columns=columns).to_csv(temp, index=False, float_format="%.13g")
             temp.replace(dest)
         print(
-            args.study,
+            label,
             repeat,
             len(scores),
             len(slopes),

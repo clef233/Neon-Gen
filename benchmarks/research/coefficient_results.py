@@ -48,8 +48,11 @@ def _verify_slopes(good, slopes):
         raise ValueError("Required slopes changed across methods or column orders")
     # For d distinct scalar columns there must be exactly d(d-1) ordered pairs.
     for (study, seed), group in seen.groupby(SPLIT):
-        spec = SOURCES[study]
-        width = spec["columns"] - len(spec["exclude"]) - int(bool(spec["group"]))
+        if study == "custom":
+            width = 32
+        else:
+            spec = SOURCES[study]
+            width = spec["columns"] - len(spec["exclude"]) - int(bool(spec["group"]))
         indices = set(group.target) | set(group.predictor)
         if not indices <= set(range(1, width + 1)) or len(indices) * (len(indices) - 1) != len(
             group
@@ -81,10 +84,11 @@ def _verify_slopes(good, slopes):
     _close(by_key.loc[good.index, METRICS], good[METRICS])
 
 
-def validate(runs, slopes):
+def validate(runs, slopes, *, custom=False):
     if list(runs) != RUN_COLUMNS or list(slopes) != SLOPE_COLUMNS:
         raise ValueError("Unexpected archive columns")
-    expected = set(product(SOURCES, range(21101, 21111), ORDERS, METHODS))
+    studies = ("custom",) if custom else SOURCES
+    expected = set(product(studies, range(21101, 21111), ORDERS, METHODS))
     if len(runs) != len(expected) or set(runs[KEY].itertuples(index=False, name=None)) != expected:
         raise ValueError("Missing or duplicate coefficient run")
     for i, start in enumerate(DRAW_SEEDS, start=1):

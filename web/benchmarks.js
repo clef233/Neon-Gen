@@ -22,6 +22,15 @@ const methods = {
   "independent": "逐列独立", "ctgan": "CTGAN",
   "balanced-calibrated": "均衡 CART · 仅校准",
   "tree-adaptive": "自适应依赖树",
+  "screened": "筛选特征的均衡 CART",
+  "two-parent": "双父节点模型",
+  "balanced-guarded-grouped": "均衡校准 · 低频处理",
+  "tree-adaptive-grouped": "自适应树 · 低频处理",
+  "two-parent-grouped": "双父节点 · 低频处理",
+  "tabpfn-v3.5": "TabPFN 3.5",
+  "tabpfn-v3.5-adaptive": "TabPFN 3.5 · 校准",
+  "tabpfn-v3.5-fast": "3.5 Fast",
+  "tabpfn-v3.5-fast-adaptive": "3.5 Fast · 校准",
   "independent-e1": "加噪单列 · ε 1", "independent-e4": "加噪单列 · ε 4",
   "chain-e1": "固定链 · ε 1", "chain-e4": "固定链 · ε 4",
   "learned-e1": "加噪依赖树 · ε 1", "learned-e4": "加噪依赖树 · ε 4"
@@ -36,6 +45,18 @@ for (const [id, name] of Object.entries(families)) {
 // Display label, desired direction, decimal places, unit and explanation.
 const metrics = {
   kmarginal: ["K-Marginal", "↑", 1, "/1000", "按地区和两列特征比较分布。这里用 SDNist 返回的未取整分数。"],
+  kmarginal_sector: ["行业 K-Marginal", "↑", 2, "/1000", "按预先固定的行业 SECTOR 分组，调用 SDNist 官方方法抽取 200 个列对。以训练表为参照。"],
+  kmarginal_state: ["州 K-Marginal", "↑", 2, "/1000", "另按 FIPST 分州检查分组敏感性。该项预先约定单列，不用于替换按行业计算的结果。"],
+  seconds: ["生成时间", "↓", 2, "秒", "实际经过时间。包括生成和相应的校准，不计评分。单线程 CPU，任务竞争和环境差异会影响耗时。"],
+  pooled_holdout: ["合并估计与留出的误差", "↓", 4, "SE", "先平均三份合成表的回归斜率，再与真实留出斜率比较。每个绝对差除以真实训练回归的 HC1 标准误，最后平均所有斜率。"],
+  single_holdout: ["单份平均留出误差", "↓", 4, "SE", "每份表单独计算与留出斜率的绝对差，以训练标准误为单位，再平均三份表的误差。"],
+  first_holdout: ["首份留出误差", "↓", 4, "SE", "只取固定的第一份合成表，与真实留出斜率的绝对差除以训练标准误。用于观察只生成一次时的表现。"],
+  pooled_train: ["合并估计与训练的误差", "↓", 4, "SE", "三份合成表斜率的均值与真实训练斜率的绝对差，以训练标准误为单位。精确复制数据也能使这个值为零。"],
+  single_train: ["单份平均训练误差", "↓", 4, "SE", "每份表单独计算与训练斜率的绝对差，以训练标准误为单位，再平均三份表的误差。"],
+  first_train: ["首份训练误差", "↓", 4, "SE", "固定第一份合成表与真实训练表的斜率绝对差，以训练标准误为单位。"],
+  slope_agreement: ["留出斜率同号率", "↑", 2, "%", "三份表的平均斜率与留出斜率同号的比例。接近零的系数可能频繁变号。同号不能说明效应大小准确。"],
+  scaled_mae: ["数值预测误差", "↓", 5, "", "岭回归在留出行上的平均绝对误差，除以原训练目标的总体标准差，再跨可预测数值列平均。可高于 1。"],
+  near_overlap: ["单例值邻近保留率", "↓", 2, "%", "训练中单次出现的非空取值，分类或短量表须相同，其他数值允许相差训练列标准差的 1%。包含精确重合。"],
   unique_matches: ["唯一原记录重合", "↓", 1, "条", "官方转换后，原表中只出现一次、又在合成表出现的不同记录数。与按合成行计数的重合率口径不同。"],
   train_match: ["原行重合率", "↓", 3, "%", "以合成行数为分母。过滤方法主动排除重合，零重合不能保证隐私。"],
   age_violations: ["年龄冲突", "↓", 1, "行", "违反至少一条年龄相关规则的行数。同一行可能同时违反其他组的规则。"],
@@ -77,15 +98,27 @@ const held = "每次从同一波次另留 1,024 行，生成行数与训练行�
 const cgssOrigin = "https://cgss.ruc.edu.cn/";
 const noGroup = "该实验未指定联动组。数值题按顺序建模，分类对照按选项建模。";
 const research = "https://github.com/clef233/Neon-Gen/blob/feat/neongen-lab/benchmarks/research/";
-const validationChoices = Object.fromEntries(Object.entries({
+function surveyChoices(choices) {
+  return Object.fromEntries(Object.entries(choices).flatMap(([id, label]) => {
+    const title = id === "all" ? label : label + " (" + id + ")";
+    return [[id+"-original",title+" · 原列序"], [id+"-permuted",title+" · 随机列序"]];
+  }));
+}
+const validationChoices = surveyChoices({
   all: "12 份调查等权", Benefits:"失业保险", CES11:"加拿大选举", ESS9GB:"移民态度",
   HMDA:"住房贷款", MathPlacement:"数学分班", VietNamH:"家庭支出",
   anes_prochoice:"选举与态度", mm_nhis:"健康访谈", pew_energy_2018:"能源态度",
   smoking:"英国吸烟调查", stackoverflow:"职业调查", yrbss:"青少年行为"
-}).flatMap(([id, label]) => {
-  const title = id === "all" ? label : label + " (" + id + ")";
-  return [[id+"-original",title+" · 原列序"], [id+"-permuted",title+" · 随机列序"]];
-}));
+});
+const transferChoices = surveyChoices({
+  all:"8 份调查等权", CPS1988:"工资与教育", catholic:"家庭与学校",
+  Fertility2:"生育与就业", charity:"捐赠记录", BudgetFood:"食品支出",
+  Kakadu:"国家公园", k401ksubs:"退休储蓄", anes_vote84:"选举参与"
+});
+const coefficientChoices = surveyChoices({
+  all:"6 份调查等权", HealthInsurance:"医疗支出与保险", HI:"保险与工时",
+  Hsb82:"学校与数学成绩", SLID:"工资与教育", GSSvocab:"词汇测验", TV16:"选举与态度"
+});
 const scenarios = {
   sdnist: {
     label: "NIST · ACS", title: "美国社区调查",
@@ -114,6 +147,42 @@ const scenarios = {
     linked: "只传编号后的训练值和类型，所有列轮流参与。每次生成完成后才确定可预测的目标。无指定联动。",
     limits: "不是第三方盲测。依赖树在存在单例值的 90 个原列序划分中保留了全部单例值。整行重合较低也不能保证匿名。",
     origin: research + "RESULTS.md"
+  },
+  wide: {
+    label: "NIST · SBO", title: "企业主调查 · 跨州留出", choices: {sbo: "完整 130 列"},
+    metric: ["holdout_tv", "train_tv", "kmarginal_sector", "kmarginal_state", "unique_matches", "rare_overlap", "seconds"],
+    design: "SDNist 2.5 · 161,079 行训练和合成，147,082 行来自其他州的留出记录。对全部 8,385 个题对评分。",
+    reading: "主指标是跨州留出题对 TV。K-Marginal 比较的是训练表与合成表，按行业分组为主，分州结果检验分组选择的影响。",
+    linked: "没有人工联动或按字段修复。筛选版按训练互信息为每列选取至多 12 个前序变量。",
+    limits: "跨州比较包括地区分布变化。不同隐私预算和列数的上游样例不能合并排名。这里没有差分隐私保证。",
+    origin: research + "WIDE.md"
+  },
+  transfer: {
+    label: "双父节点与低频值", title: "8 份新调查的迁移检验", choices: transferChoices,
+    metric: ["triple_tv", "holdout_tv", "brier", "scaled_mae", "missing_gap", "rare_overlap", "near_overlap", ...exposure, "distance_auc"],
+    design: "每份调查 10 次划分，512 行训练、1,024 行留出。对比三种模型，以及各自在低频处理后的表现。真实训练表作为参照。",
+    reading: "先比较双父节点和自适应依赖树的三列 TV。再对照同一方法处理低频值前后的单例值精确、邻近保留率与预测误差。",
+    linked: "第二个父节点由训练条件互信息和 BIC 决定。低频处理合并少于五次的回答，连续值以分组均值替换。没有指定联动。",
+    limits: "合并可能加重缺失或产生小数。只展示当前范围内每个划分均有结果的指标，部分可用的项目见完整报告。较低重合不保证匿名。",
+    origin: research + "TRANSFER_RESULTS.md"
+  },
+  coefficients: {
+    label: "回归系数", title: "6 份调查的回归斜率", choices: coefficientChoices,
+    metric: ["pooled_holdout", "single_holdout", "first_holdout", "pooled_train", "single_train", "first_train", "slope_agreement", "train_match", "rare_overlap"],
+    design: "每份调查 10 次划分，训练与留出各 1,024 行。每种方法生成三份等量的表。整行重抽是抽样参照，会重复原始记录。",
+    reading: "主比较用三份表的平均回归斜率，对照自适应依赖树与均衡 CART 加校准检查。真实训练表与留出的差异也受抽样波动影响。",
+    linked: "生成完成后按训练集支持度选出数值列和二分类列。对每个入选变量都用其余入选变量做多元回归，计入全部非截距系数。",
+    limits: "只分析完整回答。标准误用于统一尺度，未校正调查权重和聚类。缺少任一配对值时隐藏对应指标。不能据此推断显著性或因果关系。",
+    origin: research + "COEFFICIENT_RESULTS.md"
+  },
+  pfn: {
+    label: "TabPFN 3.5", title: "TabPFN 3.5 · 本地补充比较", choices: validationChoices,
+    metric: ["brier", "holdout_tv", "triple_tv", "train_tv", ...exposure, "distance_auc", "unseen_common", "rare_overlap", "seconds"],
+    design: "Built with PriorLabs-TabPFN · 仅供非商业研究。标准版、Fast 及其校准版沿用原验证集划分。每份调查 10 次，训练与合成各 512 行，留出 1,024 行。",
+    reading: "主比较为标准版相对自适应依赖树的逐题 Brier 变化。属于已见验证数据上的补充测试。耗时来自不同批次，不能当作专机速度测试。",
+    linked: "本地逐列条件抽样，只输入编号训练列与类型。校准对同一次原始生成作列内交换，无人工联动或整行过滤。",
+    limits: "无法独立核实预训练语料和开发过程。未运行 TabPFN-4 推理，不能由此推算其表现。成绩不含模型权重或逐行回答。",
+    origin: research + "PFN_RESULTS.md"
   },
   privacy: {
     label: "有限选项与隐私", title: "GSS 加噪计数实验",
@@ -201,7 +270,7 @@ function summarize(values) {
 }
 
 function acrossStudies() {
-  return selected === "validation" && $("scenario").value.startsWith("all-");
+  return ["validation","transfer","coefficients","pfn"].includes(selected) && $("scenario").value.startsWith("all-");
 }
 
 function targetLevel(direction, row) {
@@ -311,9 +380,18 @@ function pairOptions() {
   $("pair-card").hidden = names.length < 2;
   let initial = names.includes("cart-balanced") ? "cart-balanced" : names.find(n => n !== "cart");
   let reference = "cart";
-  if (selected === "validation") {
+  if (selected === "validation" || selected === "coefficients") {
     initial = "tree-adaptive";
     reference = "balanced-guarded";
+  } else if (selected === "transfer") {
+    initial = "two-parent";
+    reference = "tree-adaptive";
+  } else if (selected === "pfn") {
+    initial = "tabpfn-v3.5";
+    reference = "tree-adaptive";
+  } else if (selected === "wide") {
+    initial = "balanced-guarded";
+    reference = "balanced";
   } else if (selected === "privacy") {
     initial = "learned-e1";
     reference = "chain-e1";
@@ -334,7 +412,8 @@ function pairOptions() {
 function render() {
   const metric = $("metric").value;
   const [title, direction, decimals, unit, hint] = metrics[metric];
-  const label = unit.startsWith("/") ? " · 满分 " + unit.slice(1) : "";
+  const label = unit.startsWith("/") ? " · 满分 " + unit.slice(1) :
+    unit === "SE" ? " · 单位为训练标准误" : unit === "秒" ? " · 秒" : "";
   $("metric-name").textContent = title + " " + direction + label;
   $("caption").textContent = hint;
   const groups = new Map();
@@ -395,9 +474,9 @@ function render() {
     for (const k of columns) row.append(el("td", fmt(c.info[k].mean, k), k === metric ? "active" : ""));
   }
   const seeds = [...new Set(subset.map(r => r.seed))].sort((a,b) => a-b);
-  const seedLabel = ["calibration","validation","privacy"].includes(selected) ? "划分种子" : "随机种子";
+  const seedLabel = ["calibration","validation","privacy","transfer","coefficients","pfn"].includes(selected) ? "划分种子" : "随机种子";
   $("runs").textContent = acrossStudies() ?
-    "每份调查取 10 个划分的平均分。图中范围与标准差按 12 份调查计算，未把重复划分当成独立样本。" :
+    "每份调查取 10 个划分的平均分。图中范围与标准差按 " + seeds.length + " 份调查计算，未把重复划分当成独立样本。" :
     "每种方法取 " + seeds.length + " 次均值，" + seedLabel + "为 " + seeds.join("、") + "。";
   compare();
 }
@@ -412,14 +491,32 @@ function calibrationScope() {
   const toggle = $("filtered-only");
   const filtered = active ? subset.filter(r => r.method.endsWith("-filtered")) : [];
   $("filter-controls").hidden = !filtered.length;
-  $("natural").hidden = !active && !["privacy","validation"].includes(selected);
+  $("natural").hidden = !active && !["privacy","validation","pfn","transfer","wide","coefficients"].includes(selected);
   if (!filtered.length) toggle.checked = false;
   const percent = key => (100 * summarize(subset.map(r => r[key])).mean).toFixed(2) + "%";
+  if (selected === "wide") {
+    $("natural").textContent = "真实训练表与其他州留出表的题对 TV 为 " +
+      subset[0].target_holdout_tv.toFixed(5) + "。地区不同，真实数据之间也会存在差异。";
+    return;
+  }
+  if (selected === "transfer") {
+    const rates = subset.every(r => r.natural_rare != null && r.natural_near != null);
+    $("natural").textContent = "等量真实留出对照　整行重合 " + percent("natural_match") +
+      (rates ? "，单例值精确重合 " + percent("natural_rare") + "，邻近重合 " + percent("natural_near") + "。" :
+        "。部分划分没有单例值，未合并单例重合率。");
+    return;
+  }
+  if (selected === "coefficients") {
+    $("natural").textContent = "真实留出表与训练表整行重合 " + percent("natural_match") +
+      (subset.every(r => r.natural_rare != null) ? "，单例值重合 " + percent("natural_rare") : "") +
+      "。合成表重合率按三份结果分别计算再平均。";
+    return;
+  }
   if (selected === "privacy") {
     $("natural").textContent = "真实留出行与训练表自然重合 " + percent("natural_match") + "。各 ε 对应单次拟合，未加噪参照没有隐私预算。";
     return;
   }
-  if (selected === "validation") {
+  if (selected === "validation" || selected === "pfn") {
     $("natural").textContent = "真实留出对照　整行重合 " + percent("natural_match") +
       "，更接近训练集 " + percent("natural_nearest") + "，含新组合的行 " + percent("reference_gap") + "。";
     return;
@@ -465,6 +562,10 @@ function scope() {
     "当前隐藏联动实验。勾选定向实验后可查看指定字段及结果。" : plan.linked;
   const recent = $("metric").value;
   columns = plan.metric.filter(k => subset.every(r => r[k] != null));
+  const absent = plan.metric.filter(k => !columns.includes(k));
+  $("missing-note").hidden = !absent.length || !["validation", "transfer", "coefficients", "pfn"].includes(selected);
+  $("missing-note").textContent = absent.length ?
+    "部分划分缺分或不适用，未展示" + absent.map(k => metrics[k][0]).join("、") + "。" : "";
   $("metric").replaceChildren(...columns.map(k => new Option(metrics[k][0], k, false, k === recent)));
   pairOptions();
   render();
@@ -477,9 +578,11 @@ function choose(name) {
     button.setAttribute("aria-pressed", String(button.value === name));
   });
   const available = new Set(scores[name].map(scopeKey));
-  $("scenario").replaceChildren(...Object.entries(plan.choices)
+  const custom = available.has("custom-original") && ["transfer", "coefficients"].includes(name);
+  const choices = custom ? surveyChoices({custom:"自有数据"}) : plan.choices;
+  $("scenario").replaceChildren(...Object.entries(choices)
     .filter(([key]) => available.has(key)).map(([key, label]) => new Option(label, key)));
-  $("scenario").disabled = Object.keys(plan.choices).length === 1;
+  $("scenario").disabled = $("scenario").options.length === 1;
   $("size").replaceChildren();
   $("metric").replaceChildren();
   $("with-linked").checked = false;
@@ -488,7 +591,15 @@ function choose(name) {
   $("baseline").replaceChildren();
   $("dataset").textContent = plan.title;
   for (const id of ["design", "reading", "linked", "limits"]) $(id).textContent = plan[id];
-  $("origin").href = plan.origin;
+  if (custom) {
+    $("dataset").textContent = "自有数据 · " + plan.label;
+    $("limits").textContent = "同一张表的十次切分可能重叠。" + plan.limits;
+    $("origin").href = research + "TRANSFER.md";
+    $("origin").textContent = "查看自有数据复评说明 ↗";
+  } else {
+    $("origin").href = plan.origin;
+    $("origin").textContent = "查看来源 ↗";
+  }
   scope();
 }
 

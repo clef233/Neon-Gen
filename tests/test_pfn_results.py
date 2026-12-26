@@ -19,6 +19,27 @@ def examples(control):
     )
 
 
+def test_model_scores_are_offline_opt_in_and_paired_to_the_same_surveys(control, monkeypatch):
+    from benchmarks.research import dashboard
+    from benchmarks.scorecard import render
+
+    def fail(directory):
+        pytest.fail("Default export should not read optional archives")
+
+    monkeypatch.setattr(report, "archive", fail)
+    with pytest.raises(ValueError, match="离线"):
+        render(focus="pfn")
+    assert '"method":"tabpfn-v3.5"' not in render(offline=True)
+    runs, tasks = examples(control)
+    monkeypatch.setattr(report, "archive", lambda directory: (runs, tasks, control[0]))
+    scores = pd.DataFrame(dashboard.local_pfn())
+    assert len(scores) == 5 * 12 * 2 * 11
+    assert set(scores.method) == {report.TREE, *report.CONDITIONS}
+    assert (scores.seconds > 0).all() and "target" not in scores
+    assert scores[scores.dataset == "all-original"].label.nunique() == 12
+    assert '"method":"tabpfn-v3.5"' in render(offline=True, include_pfn=True)
+
+
 def test_paired_results_include_all_reference_splits_and_targets(control):
     runs, tasks = examples(control)
     assert (len(runs), len(tasks)) == (960, 7872)

@@ -1,5 +1,6 @@
 """Keep study metadata and holdout material in the parent process."""
 
+import argparse
 import hashlib
 import io
 import json
@@ -15,7 +16,7 @@ import pandas as pd
 
 from neongen.schema import categoricals, validate
 
-from ..generalization import public_survey
+from ..generalization import custom_survey, public_survey
 from ..survey import load_data
 from .generators import METHODS
 
@@ -67,6 +68,53 @@ def split(frame, groups, seed, n=512, held=1024):
     if len(left) != n or len(right) != held or np.intersect1d(left, right).size:
         raise ValueError("Incomplete or overlapping split")
     return tuple(frame.iloc[idx].reset_index(drop=True) for idx in (left, right))
+
+
+def custom(path, group):
+    """One-based grouping column. Discard it before generation and suppress all field names."""
+    frame = custom_survey(path)
+    groups = None
+    if group is not None:
+        if not 1 <= group <= len(frame.columns):
+            raise ValueError("Group position out of range")
+        groups = frame.pop(frame.columns[group - 1])
+    if not 3 <= frame.shape[1] <= 32:
+        raise ValueError("Keep 3 to 32 substantive columns")
+    return frame, groups
+
+
+def paired_inputs(description, sources, *, base, train):
+    """Keep custom scores distinct, and check all cluster splits before any fitting."""
+    parser = argparse.ArgumentParser(description=description)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--input", type=Path, help="Directory of verified public inputs")
+    source.add_argument(
+        "--custom", type=Path, help=f"Independent local CSV or XLSX, {train + 1024:,}+ rows"
+    )
+    parser.add_argument("--group", type=int, help="One-based cluster ID column for --custom")
+    parser.add_argument("--study", choices=sources)
+    parser.add_argument("--output", type=Path, required=True, help="New score directory")
+    args = parser.parse_args()
+    if args.input:
+        if not args.study or args.group is not None:
+            parser.error("Use --input with --study only")
+        label = args.study
+        frame, groups = checked_public(args.input, label, sources[label])
+    else:
+        if args.study:
+            parser.error("Custom inputs cannot be labelled as benchmark studies")
+        label = "custom"
+        frame, groups = custom(args.custom, args.group)
+        if len(frame) < train + 1024:
+            parser.error(f"Need at least {train + 1024:,} rows before grouping")
+        if groups is not None:
+            for i in range(1, 11):
+                try:
+                    split(frame, groups, base + i, n=train)
+                except ValueError:
+                    parser.error(f"Not enough independent groups for split {base + i}")
+    args.output.mkdir(exist_ok=False)
+    return label, frame, groups, args.output
 
 
 def _payload(train, seed, methods):

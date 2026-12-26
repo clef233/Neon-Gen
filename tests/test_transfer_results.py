@@ -53,6 +53,25 @@ def example():
     return pd.DataFrame(runs), pd.DataFrame(tasks)
 
 
+def test_dashboard_omits_incomplete_loss_and_never_weights_by_target_count(monkeypatch):
+    from benchmarks.research import dashboard
+
+    runs, tasks = example()
+    monkeypatch.setattr(summary, "archive", lambda directory: (runs, tasks))
+    runs.loc[0, "brier"] = np.nan
+    records = pd.DataFrame(dashboard.transfer())
+    assert len(records) == 8 * 11 * 2 * 7
+    grouped = records[records.dataset == "all-original"]
+    assert grouped.label.nunique() == 8 and grouped.brier.isna().sum() == 1
+    assert records.scaled_mae.isna().all()
+    assert "target" not in records and "seconds" not in records
+    runs.loc[0, "scaled_mae"] = 1.7
+    assert max(row["scaled_mae"] or 0 for row in dashboard.transfer()) == 1.7
+    runs.loc[0, "near_overlap"] = 1.1
+    with pytest.raises(ValueError):
+        dashboard.transfer()
+
+
 def test_controls_and_paired_intervals_require_complete_studies():
     runs, tasks = example()
     summary.validate(runs, tasks)
@@ -85,3 +104,31 @@ def test_reject_missing_tasks_changed_controls_or_unpaired_data():
         invalid.loc[0, name] = val
         with pytest.raises(ValueError):
             summary.validate(invalid, tasks)
+
+
+def test_custom_report_does_not_pool_with_research_or_embed_other_columns(tmp_path):
+    from benchmarks.scorecard import render
+
+    def local(frame):
+        return frame[frame.study == frame.study.iloc[0]].assign(study="custom")
+
+    runs, tasks = map(local, example())
+    with pytest.raises(ValueError):
+        summary.validate(runs, tasks)
+    runs.to_csv(tmp_path / "runs.csv", index=False)
+    tasks.to_csv(tmp_path / "tasks.csv", index=False)
+    page = render(offline=True, directory=tmp_path)
+    assert page.count('"dataset":"custom-original"') == 70
+    assert page.count('"dataset":"custom-permuted"') == 70
+    assert '"dataset":"all-original"' not in page and '"dataset":"national"' not in page
+    for bad in [tasks.assign(answer="sensitive"), tasks.iloc[1:], tasks.iloc[:0]]:
+        bad.to_csv(tmp_path / "tasks.csv", index=False)
+        with pytest.raises(ValueError):
+            render(offline=True, directory=tmp_path)
+    # A valid input may have no eligible predictive outcomes for either loss.
+    empty = runs.assign(brier_tasks=0, brier=np.nan)
+    empty.to_csv(tmp_path / "runs.csv", index=False)
+    assert '"brier":null' in render(offline=True, directory=tmp_path)
+    empty.assign(identifier="forbidden").to_csv(tmp_path / "runs.csv", index=False)
+    with pytest.raises(ValueError):
+        render(offline=True, directory=tmp_path)

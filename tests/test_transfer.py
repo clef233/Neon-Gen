@@ -54,13 +54,41 @@ def test_custom_groups_and_labels_do_not_reach_the_model(tmp_path):
     data = tmp_path / "unseen.csv"
     frame = pd.DataFrame({"sensitive": range(1800), "family": np.arange(1800) // 3, "x": 2, "z": 3})
     frame.to_csv(data, index=False)
-    masked, ids = transfer.custom(data, 2)
+    masked, ids = protocol.custom(data, 2)
     assert not set(masked).intersection(frame.columns)
     assert masked.shape == (1800, 3) and ids.nunique() == 600
     tr, held = protocol.split(masked, ids, 16101)
     assert not set(tr.iloc[:, 0] // 3).intersection(held.iloc[:, 0] // 3)
     with pytest.raises(ValueError):
-        transfer.custom(data, 6)
+        protocol.custom(data, 6)
+
+
+def test_custom_cli_rejects_public_labels_and_checks_groups_before_fitting(tmp_path, monkeypatch):
+    import sys
+
+    from benchmarks.research import coefficients
+
+    data = tmp_path / "new.csv"
+    output = tmp_path / "work"
+    source = pd.DataFrame(
+        {"farm": [0] * 1500 + [1] * 900, "one": range(2400), "two": 2, "three": 3}
+    )
+    source.to_csv(data, index=False)
+    common = ["study", "--custom", str(data), "--output", str(output)]
+    for entry, extra in (
+        (coefficients.main, ["--study", "HI"]),
+        (transfer.main, ["--study", "CPS1988"]),
+        (coefficients.main, ["--group", "1"]),
+    ):
+        monkeypatch.setattr(sys, "argv", [*common, *extra])
+        with pytest.raises(SystemExit):
+            entry()
+        assert not output.exists()
+    source.iloc[:2000].to_csv(data, index=False)
+    monkeypatch.setattr(sys, "argv", common)
+    with pytest.raises(SystemExit):
+        coefficients.main()
+    assert not output.exists()
 
 
 def test_identical_eligible_tasks_even_if_grouping_removes_every_label(monkeypatch):

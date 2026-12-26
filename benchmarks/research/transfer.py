@@ -1,6 +1,5 @@
 """Paired evaluation of two-parent sampling and univariate grouping on new tables."""
 
-import argparse
 import json
 from pathlib import Path
 
@@ -13,15 +12,16 @@ from neongen.evaluation import evaluate, row_matches
 from neongen.schema import categoricals
 
 from ..calibration import triple_tv
-from ..generalization import brier, custom_survey, predictors
-from .protocol import checked_public, isolated, split
-from .run import proximity
+from ..generalization import brier, predictors
+from .protocol import isolated, paired_inputs, split
+from .run import KEY, proximity
 from .transfer_models import VARIANTS, grouped
 
 SOURCES = json.loads(Path(__file__).with_name("transfer_sources.json").read_text(encoding="utf-8"))
 METHODS = ("real", *VARIANTS, *(name + "-grouped" for name in VARIANTS))
 ORDERS = ("original", "permuted")
 LOSSES = ("brier", "scaled_mae")
+TASK_COLUMNS = [*KEY, "target", "loss", "value", "status"]
 
 
 def singletons(train, sample, categories):
@@ -153,48 +153,19 @@ def trial(study, frame, groups, repeat, *, n=512):
             yield result, tasks
 
 
-def custom(path, group):
-    """One-based grouping column. Discard it before generation and suppress all field names."""
-    frame = custom_survey(path)
-    groups = None
-    if group is not None:
-        if not 1 <= group <= len(frame.columns):
-            raise ValueError("Group position out of range")
-        groups = frame.pop(frame.columns[group - 1])
-    if not 3 <= frame.shape[1] <= 32:
-        raise ValueError("Keep 3 to 32 substantive columns")
-    return frame, groups
-
-
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--input", type=Path, help="Directory of verified public inputs")
-    source.add_argument("--custom", type=Path, help="Independent local CSV or XLSX, 1,536+ rows")
-    parser.add_argument("--group", type=int, help="One-based cluster ID column for --custom")
-    parser.add_argument("--study", choices=SOURCES)
-    parser.add_argument("--output", type=Path, required=True, help="New score directory")
-    args = parser.parse_args()
-    if args.input:
-        if not args.study or args.group is not None:
-            parser.error("Use --input with --study only")
-        label = args.study
-        frame, groups = checked_public(args.input, label, SOURCES[label])
-    else:
-        if args.study:
-            parser.error("Custom inputs cannot be labelled as benchmark studies")
-        label = "custom"
-        frame, groups = custom(args.custom, args.group)
-    args.output.mkdir(exist_ok=False)
+    label, frame, groups, output = paired_inputs(__doc__, SOURCES, base=16100, train=512)
     scores, tasks = [], []
     for repeat in range(1, 11):
         for item, outcomes in trial(label, frame, groups, repeat):
             scores.append(item)
             tasks.extend(outcomes)
         for name, data in [("runs", scores), ("tasks", tasks)]:
-            pd.DataFrame(data).to_csv(
-                args.output / (name + ".csv"), index=False, float_format="%.12g"
-            )
+            dest = output / (name + ".csv")
+            temp = dest.with_suffix(".tmp")
+            columns = TASK_COLUMNS if name == "tasks" else None
+            pd.DataFrame(data, columns=columns).to_csv(temp, index=False, float_format="%.12g")
+            temp.replace(dest)
         print(label, repeat, len(scores), len(tasks), flush=True)
 
 

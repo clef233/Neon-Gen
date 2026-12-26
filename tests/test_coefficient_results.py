@@ -8,6 +8,7 @@ import pytest
 
 from benchmarks.research import coefficient_results as results
 from benchmarks.research import coefficients as study
+from benchmarks.research import dashboard
 from benchmarks.research.coefficient_fit import METRICS
 
 
@@ -101,3 +102,54 @@ def test_counts_seeds_and_directed_slope_sets_are_checked():
         edited.loc[0, key] = value
         with pytest.raises(ValueError):
             results.validate(runs, edited)
+
+
+def test_dashboard_preserves_all_studies_and_hides_partial_slope_means(monkeypatch):
+    runs, slopes = fixture()
+    # Scaled errors may be greater than one. These artificial data have one failed draw.
+    runs[dashboard.SLOPE_ERRORS] *= 4
+    errors = [c for c in slopes if c.endswith(("_holdout", "_train"))]
+    slopes[errors] *= 4
+    i = runs.index[runs.method == results.CANDIDATE][0]
+    runs.loc[i, "status"] = "draw3_singular"
+    runs.loc[i, METRICS] = np.nan
+    raw = slopes.drop(index=[i * 2, i * 2 + 1])
+    results.validate(runs, raw)
+    monkeypatch.setattr(results, "archive", lambda _: (runs, raw))
+    data = pd.DataFrame(dashboard.coefficients())
+    assert len(data) == 1080 + 2 * 9 * 6
+    panel = data[data.dataset.eq("all-original")]
+    assert panel.label.nunique() == 6 and panel.method.nunique() == 9
+    assert panel.pooled_holdout.isna().sum() == 1 and panel.slope_agreement.isna().sum() == 1
+    assert panel.pooled_holdout.max() == 4 and panel.rare_overlap.isna().all()
+    assert not {"predictor", "target", "seed1", "complete3", "same_sign"}.intersection(data)
+
+
+def test_custom_slope_dashboard_accepts_a_single_complete_design_only(tmp_path):
+    from benchmarks.scorecard import render
+
+    runs, slopes = [
+        frame[frame.study == frame.study.iloc[0]].assign(study="custom") for frame in fixture()
+    ]
+    with pytest.raises(ValueError):
+        results.validate(runs, slopes)
+    runs.to_csv(tmp_path / "runs.csv", index=False)
+    slopes.to_csv(tmp_path / "slopes.csv", index=False)
+    page = render(offline=True, directory=tmp_path)
+    assert page.count('"dataset":"custom-original"') == 90
+    assert page.count('"dataset":"custom-permuted"') == 90
+    assert '"dataset":"all-original"' not in page and '"predictor":' not in page
+    slopes.iloc[1:].to_csv(tmp_path / "slopes.csv", index=False)
+    with pytest.raises(ValueError):
+        render(offline=True, directory=tmp_path)
+
+    # It is possible to have no eligible regression controls at all.
+    runs.loc[:, METRICS] = np.nan
+    runs.assign(fields=1, slopes=0, status="train_few_columns").to_csv(
+        tmp_path / "runs.csv", index=False
+    )
+    slopes.iloc[:0].to_csv(tmp_path / "slopes.csv", index=False)
+    assert '"pooled_holdout":null' in render(offline=True, directory=tmp_path)
+    (tmp_path / "tasks.csv").touch()
+    with pytest.raises(ValueError, match="单独"):
+        render(offline=True, directory=tmp_path)

@@ -17,6 +17,19 @@ def tables():
     return data[wide.KEY + wide.HOLDOUT], data[wide.KEY + wide.OFFICIAL]
 
 
+def test_dashboard_labels_the_preferred_stable_feature(tmp_path, monkeypatch):
+    from benchmarks.research import dashboard
+
+    a, b = tables()
+    wide.assemble(a, b).to_csv(tmp_path / "wide.csv", index=False)
+    monkeypatch.setattr(dashboard, "RECORDS", tmp_path)
+    report = pd.DataFrame(dashboard.wide())
+    assert len(report) == 15 and report.n.eq(161079).all()
+    assert report.kmarginal_sector.eq(700).all()
+    assert report.kmarginal_state.eq(720).all()
+    assert "kmarginal" not in report and report.unique_matches.eq(50).all()
+
+
 def test_join_preserves_every_method_and_seed():
     a, b = tables()
     result = wide.assemble(a, b.iloc[::-1])

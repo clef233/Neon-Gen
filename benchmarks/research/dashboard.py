@@ -9,9 +9,12 @@ from . import analysis, privacy
 
 RECORDS = Path(__file__).resolve().parent / "records"
 PUBLIC = [*analysis.METRICS, "natural_match", "natural_nearest", "natural_unseen", "rare_overlap"]
+SLOPE_ERRORS = [
+    f"{mode}_{source}" for mode in ("pooled", "single", "first") for source in ("holdout", "train")
+]
 
 
-def pack(frame, keys):
+def pack(frame, keys, *, nullable=()):
     fields = ["dataset", "seed", "n", "method", *keys]
     if "label" in frame:
         fields.append("label")
@@ -20,13 +23,46 @@ def pack(frame, keys):
         raise ValueError("Duplicate paired score")
     for key in keys:
         value = selected[key]
-        if key == "rare_overlap":
+        if key in nullable:
             value = value.dropna()
-        if not value.between(0, 1).all():
-            raise ValueError("Invalid probability score")
+        ceiling = {
+            **dict.fromkeys(SLOPE_ERRORS, np.inf),
+            "scaled_mae": np.inf,
+            "seconds": np.inf,
+            "unique_matches": 161079,
+            "kmarginal_sector": 1000,
+            "kmarginal_state": 1000,
+        }.get(key, 1)
+        if not np.isfinite(value).all() or not value.between(0, ceiling).all():
+            raise ValueError(f"Invalid metric {key}")
         selected[key] = selected[key].round(12)
     selected = selected.rename(columns={"natural_unseen": "reference_gap"})
     return selected.astype(object).where(selected.notna(), None).to_dict("records")
+
+
+def _paired(scores, keys, *, nullable=("rare_overlap",), aggregate=True):
+    """One observation per survey for aggregate panels, one per split elsewhere."""
+    records = []
+    for order in analysis.ORDERS:
+        raw = scores[scores.order == order]
+        grouped = raw.groupby(["study", "method", "n"])[keys]
+        if not grouped.size().eq(10).all():
+            raise ValueError("Expected ten matched splits for each condition")
+        runs = raw.assign(dataset=raw.study + "-" + order, seed=raw.split_seed)
+        records.extend(pack(runs, keys, nullable=nullable))
+        if not aggregate:
+            continue
+        means = grouped.mean().reset_index()
+        # Do not fill unavailable targets with zeros or silently average a
+        # subset of the ten splits. Full coverage counts are in the report.
+        counts = grouped.count()
+        for key in nullable:
+            means.loc[counts[key].to_numpy() < 10, key] = np.nan
+        means["seed"] = pd.factorize(means.study, sort=True)[0] + 1
+        means["label"] = means.study
+        means["dataset"] = "all-" + order
+        records.extend(pack(means, keys, nullable=nullable))
+    return records
 
 
 def validation():
@@ -34,22 +70,67 @@ def validation():
     analysis._check(scores, False)
     if not scores.status.eq("ok").all():
         raise ValueError("Do not summarize incomplete runs")
-    records = []
-    for order in analysis.ORDERS:
-        raw = scores[scores.order == order]
-        # First average ten paired splits within each survey. Retain one value
-        # per survey, so the aggregate chart, ranges and differences use 12 units.
-        grouped = raw.groupby(["study", "method", "n"])[PUBLIC]
-        means = grouped.mean().reset_index()
-        missing = grouped.count().rare_overlap.to_numpy() < 10
-        means.loc[missing, "rare_overlap"] = np.nan
-        means["seed"] = pd.factorize(means.study, sort=True)[0] + 1
-        means["label"] = means.study
-        means["dataset"] = "all-" + order
-        records.extend(pack(means, PUBLIC))
-        runs = raw.assign(dataset=raw.study + "-" + order, seed=raw.split_seed)
-        records.extend(pack(runs, PUBLIC))
-    return records
+    return _paired(scores, PUBLIC)
+
+
+def _custom(directory, detail, validate):
+    runs = pd.read_csv(directory / "runs.csv")
+    extra = pd.read_csv(directory / (detail + ".csv"))
+    validate(runs, extra, custom=True)
+    return runs
+
+
+def transfer(*, directory=None):
+    from . import transfer_results
+
+    if directory is None:
+        scores, _ = transfer_results.archive(RECORDS)
+    else:
+        scores = _custom(directory, "tasks", transfer_results.validate)
+    keys = [*transfer_results.METRICS, "natural_match", "natural_rare", "natural_near"]
+    optional = (*transfer_results.LOSSES, *transfer_results.RATES, "natural_rare", "natural_near")
+    return _paired(scores, keys, nullable=optional, aggregate=directory is None)
+
+
+def coefficients(*, directory=None):
+    from . import coefficient_results
+
+    if directory is None:
+        runs, _ = coefficient_results.archive(RECORDS)
+    else:
+        runs = _custom(directory, "slopes", coefficient_results.validate)
+    scores = runs.rename(columns={"same_sign": "slope_agreement"})
+    optional = (*SLOPE_ERRORS, "slope_agreement", "rare_overlap", "natural_rare")
+    return _paired(
+        scores,
+        [*optional, "train_match", "natural_match"],
+        nullable=optional,
+        aggregate=directory is None,
+    )
+
+
+def local_pfn():
+    from . import pfn_results
+
+    scores, _, baseline = pfn_results.archive(RECORDS)
+    combined = pd.concat([scores, baseline], ignore_index=True)
+    return _paired(combined, [*PUBLIC, "seconds"], nullable=("rare_overlap", "brier"))
+
+
+def wide():
+    from . import wide_results
+
+    scores = wide_results.check(pd.read_csv(RECORDS / "wide.csv"))
+    full = scores.assign(dataset="sbo", n=161079).rename(columns={"kmarginal": "kmarginal_sector"})
+    keys = [
+        *wide_results.DISTANCES,
+        "kmarginal_sector",
+        "kmarginal_state",
+        "unique_matches",
+        "rare_overlap",
+        "seconds",
+    ]
+    return pack(full, keys)
 
 
 def private_counts():

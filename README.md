@@ -105,6 +105,8 @@ python -m benchmarks.research.verify
 python -m benchmarks.scorecard --focus validation --output neongen-results.html
 ```
 
+要在独立问卷上验证模型，可以按[自有数据复评说明](benchmarks/research/TRANSFER.md)按人、家庭或学校整组留出。提供两种本地流程，分别检查预测与低频值、回归斜率。报告可切换原列序与随机列序，不读取其他实验分数。重跑公开数据的命令见[补充实验复现步骤](benchmarks/research/SUPPLEMENT.md)。
+
 ## 开发和测试
 
 ```bash

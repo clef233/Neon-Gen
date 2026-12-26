@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from .run import KEY
-from .transfer import LOSSES, METHODS, ORDERS, SOURCES
+from .transfer import LOSSES, METHODS, ORDERS, SOURCES, TASK_COLUMNS
 from .transfer_models import ONE, TWO
 
 RECORDS = Path(__file__).resolve().parent / "records"
@@ -18,9 +18,29 @@ RATES = ["rare_overlap", "near_overlap"]
 QUALITY = ["holdout_tv", "triple_tv", "missing_gap"]
 OVERLAP = ["train_match", "distance_auc", "nearest_train"]
 METRICS = [*LOSSES, *QUALITY, *OVERLAP, *RATES]
+RUN_COLUMNS = {
+    *KEY,
+    "n",
+    *METRICS,
+    *TOTALS,
+    "exact",
+    "near",
+    "unique_matches",
+    "seconds",
+    *(loss + suffix for loss in LOSSES for suffix in ("_tasks", "_missing")),
+}
 
 
 def _verify_tasks(runs, tasks):
+    if tasks.empty:
+        for loss in LOSSES:
+            if (
+                runs[loss].notna().any()
+                or not runs[loss + "_tasks"].eq(0).all()
+                or not runs[loss + "_missing"].eq(0).all()
+            ):
+                raise ValueError("Empty task file with nonempty scores")
+        return
     if (
         tasks.duplicated([*KEY, "target"]).any()
         or not tasks.status.isin(["ok", "empty_fit", "empty_test"]).all()
@@ -52,8 +72,11 @@ def _verify_tasks(runs, tasks):
             raise ValueError("Incomplete or inconsistent task losses")
 
 
-def validate(runs, tasks):
-    expected = set(product(SOURCES, range(16101, 16111), ORDERS, METHODS))
+def validate(runs, tasks, *, custom=False):
+    if set(runs) != RUN_COLUMNS or list(tasks) != TASK_COLUMNS:
+        raise ValueError("Unexpected transfer summary columns")
+    studies = ("custom",) if custom else SOURCES
+    expected = set(product(studies, range(16101, 16111), ORDERS, METHODS))
     seen = set(runs[[*SPLIT, "order", "method"]].itertuples(index=False, name=None))
     if (
         seen != expected

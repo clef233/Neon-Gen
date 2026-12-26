@@ -157,8 +157,11 @@ def _calibration_runs(path, *, support=False):
     return results
 
 
-def render(*, offline=False, directory=SCORES, focus=None):
+def render(*, offline=False, directory=SCORES, focus=None, include_pfn=False):
     # Read only explicitly named, schema-checked summaries. Never scan user input folders.
+    include_pfn = include_pfn or focus == "pfn"
+    if include_pfn and (not offline or directory != SCORES):
+        raise ValueError("TabPFN 3.5 汇总仅供离线研究，请使用内置评测记录")
     results = {}
     for name in SCHEMAS:
         source = directory / f"{name}.csv"
@@ -177,11 +180,30 @@ def render(*, offline=False, directory=SCORES, focus=None):
         results.setdefault("calibration", []).extend(_calibration_runs(support, support=True))
     history = []
     if directory == SCORES:
-        from .research.dashboard import historical, private_counts, validation
+        from .research import dashboard
 
-        results["validation"] = validation()
-        results["privacy"] = private_counts()
-        history = historical()
+        results["validation"] = dashboard.validation()
+        if (dashboard.RECORDS / "transfer_runs.csv.gz").is_file():
+            results["transfer"] = dashboard.transfer()
+        if (dashboard.RECORDS / "coefficient_runs.csv.gz").is_file():
+            results["coefficients"] = dashboard.coefficients()
+        if (dashboard.RECORDS / "wide.csv").is_file():
+            results["wide"] = dashboard.wide()
+        if include_pfn:
+            results["pfn"] = dashboard.local_pfn()
+        results["privacy"] = dashboard.private_counts()
+        history = dashboard.historical()
+    elif (directory / "runs.csv").is_file():
+        from .research import dashboard
+
+        has_slopes = (directory / "slopes.csv").is_file()
+        has_tasks = (directory / "tasks.csv").is_file()
+        if results or has_slopes == has_tasks:
+            raise ValueError("请单独选择一组完整的自有数据复评结果")
+        if has_slopes:
+            results["coefficients"] = dashboard.coefficients(directory=directory)
+        else:
+            results["transfer"] = dashboard.transfer(directory=directory)
     if not results:
         raise ValueError("未找到命名匹配的评测统计表")
     if focus:
@@ -216,10 +238,19 @@ def main():
     parser.add_argument("--input", type=Path, nargs="+")
     parser.add_argument("--directory", type=Path, help="收录一组或多组复评统计 CSV 的目录")
     parser.add_argument("--focus", help="HTML 首页显示的评测，例如 validation")
+    parser.add_argument(
+        "--include-pfn", action="store_true", help="含 TabPFN 3.5 非商业研究比较，仅供离线查看"
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.collect:
-        if args.directory or args.focus or not args.input or args.output.suffix.lower() != ".csv":
+        if (
+            args.directory
+            or args.focus
+            or args.include_pfn
+            or not args.input
+            or args.output.suffix.lower() != ".csv"
+        ):
             parser.error("请指定 --input 文件和新的 CSV 输出路径")
         records = collect(args.collect, args.input)
         with args.output.open("x", encoding="utf-8", newline="") as out:
@@ -232,7 +263,12 @@ def main():
         if args.input or args.output.suffix.lower() != ".html":
             parser.error("请指定新的 HTML 输出路径")
         try:
-            page = render(offline=True, directory=args.directory or SCORES, focus=args.focus)
+            page = render(
+                offline=True,
+                directory=args.directory or SCORES,
+                focus=args.focus,
+                include_pfn=args.include_pfn,
+            )
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
         with args.output.open("x", encoding="utf-8") as out:
