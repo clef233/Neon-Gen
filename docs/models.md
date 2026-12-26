@@ -1,0 +1,63 @@
+# 合成方法与可选模型
+
+基础安装仅依赖常规数据科学库和本地服务。模型不会在工作台启动时自动加载。以下命令从仓库根目录执行，每个依赖文件都包含基础依赖。
+
+## 轻量合成
+
+- **CART** 从第一列的经验分布抽样。后续每列以先前列为特征，分类用决策树分类器，数值用回归树。分类输入做独热编码，存在缺失的数值同时提供标准化值和缺失指示。预测叶节点后从该叶内抽取一条真实回答。默认叶节点下限为 `min(12, max(2, n // 10))`，可用 `--min-leaf` 修改。输入列顺序会影响结果。相关方法见 [synthpop](https://doi.org/10.18637/jss.v074.i11)。
+- **均衡 CART** 加上 `--balanced` 后，先打乱每个叶节点的训练行，再循环分配给打乱后的查询。每个叶内各条训练行被抽到的次数最多相差一。第一列同样处理。若某些叶节点的合成查询数和真实样本数不同，整列比例仍可能改变。
+- **联动 CART** 加上 `--joint 列一 列二` 后，在指定字段第一次出现的位置拟合一棵多输出回归树。分裂依据为组内独热、标准化数值和缺失指示的平方误差。统一抽取一条供体记录，再按原始列顺序输出。支持一组不重复字段，至少保留一列在组外。只有输入本身满足规则，才能保证该组内规则继续成立。
+- **Chow–Liu** 用经验互信息求最大生成树，以首列为根。类别原样保留，超过十个有效取值的数值列按训练分位数分箱。根据父节点的取值或分箱抽取子节点的真实回答。参见 [Chow 与 Liu 的树分布近似](https://doi.org/10.1109/TIT.1968.1054142)。
+- **高斯 Copula** 将有序题的平均秩映射为正态分数。按列中心化后，缺失分数贡献为零。用标准化分数的 Gram 矩阵估计相关结构，模拟联合正态样本，再按各题经验分位数还原。另从训练行抽取整组缺失掩码。该方法可能丢失答案本身和跳题之间的依赖。
+- **独立抽样** 每列有放回抽取，作为不显式学习跨列关系的对照。
+
+这些方法直接使用观察到的值。稀有答案可能原样出现。`--avoid-matches` 会丢弃与训练记录在全部保留字段相同的候选，按后续种子补抽，至多四批。过滤发生在拟合之后，不参考留出集，也不会移除合成表内部的重复行。
+
+## CTGAN
+
+```bash
+python -m pip install -r requirements-ctgan.txt
+python -m neongen 问卷调查数据示例.csv -o ctgan-smoke.csv \
+  --method ctgan --epochs 1 --batch-size 100 --pac 10 --rows 20
+```
+
+上面的一轮训练只验证接口。默认 500 轮、批量 100、PAC 10。批量大小必须为偶数且能被 PAC 整除。用 CPU 训练，安装后重启工作台即可选择。Linux CPU 机器可先通过 [PyTorch 安装指南](https://pytorch.org/get-started/locally/) 安装合适的 CPU wheel。基准使用 `torch==2.8.0+cpu` 和 `ctgan==0.13.0`。
+
+分类列可逆编码，缺失独立成类。数值缺失以中位数临时填充，再单独拟合缺失指示。常数列和全空列不进模型。生成的数值按训练范围截断，全为整数的列再取整。这些处理不保证自动恢复每条跳题规则。参见 [Xu 等，NeurIPS 2019](https://arxiv.org/abs/1907.00503)。
+
+原有 Python 调用仍可使用 `from generator import DataGenerator`，依次调用 `prepare_data`、`train`、`generate` 和 `evaluate`。返回的 `_duplicate_rows` 按匹配到的合成行计数，原表中重复的键不会使结果倍增。
+
+## TabPFN 条件抽样
+
+TabPFN 是预测模型。这里通过逐列预测条件概率构造合成器，先取不超过 `--context-rows` 的训练子集，再从每一列的预测分布抽样。首列或全常数前缀按经验分布抽取。数值目标最多九个分位箱加一个缺失类，再抽取所选箱内真实值。类别超过十个时先分组，再条件抽取组内选项。每步使用一个估计器。请同时考虑预测误差累积、上下文抽样损失与多次拟合成本。
+
+### 本地 v2、3.5 Fast 与 3.5
+
+```bash
+python -m pip install -r requirements-tabpfn.txt
+python -m neongen 问卷调查数据示例.csv -o local-pfn.csv \
+  --method tabpfn-v3.5-fast --context-rows 512 --rows 100
+```
+
+可替换为 `tabpfn-v2` 或 `tabpfn-v3.5`。默认 CPU 上下文 512 行、每批 128 行。v2 入口最多 1,000 行。其余版本在本项目中限制为 5,000 行。
+
+权重须另行准备。使用前请核对 [Prior Labs 官方仓库与许可](https://huggingface.co/Prior-Labs/tabpfn_3_5)，由使用者决定是否接受。3.5 的非商业条款限制生产和托管用途。本项目只提供本地研究入口。可将已获授权的权重按原文件名放在 `TABPFN_MODEL_CACHE_DIR`。缺少权重时 SDK 可能发起网络请求，离线运算前请先准备缓存并检查 SDK 遥测设置。
+
+[历史实验记录及权重校验值](https://github.com/clef233/Neon-Gen/blob/c54c5a359c21a85243a9890d0de26817328f64bd/benchmarks/README.md)来自先前的 CPU 实验分支。当前对照未重新下载权重。
+
+### 可选 TabPFN-4 托管接口
+
+[发布说明](https://docs.priorlabs.ai/changelog/tabpfn-4)列出的首发方式为托管 API。当前适配 `tabpfn-client==0.11.6`，显式请求 `v4_default`。工作台没有远程推理入口，命令行需要同时满足以下条件。
+
+1. 安装 `python -m pip install -r requirements-tabpfn4.txt`。
+2. 已获准将这份数据交给服务方处理，在当前环境中安全设置 `TABPFN_TOKEN`。不要把令牌写入代码、文件名、报告或 Git。
+3. 在命令中显式使用 `--method tabpfn-v4 --allow-remote`。下例仅使用仓库里的演示表，执行会调用真实服务并可能计费。
+
+```bash
+python -m neongen 问卷调查数据示例.csv -o hosted-demo.csv \
+  --method tabpfn-v4 --allow-remote --rows 20
+```
+
+服务方会收到用于拟合的编码目标、训练特征与预测查询。数值特征可能仍是原值，编码不等于匿名。API 可能暂存数据，每个条件步骤和大类别组都可能触发独立请求。请先阅读[数据处理说明](https://docs.priorlabs.ai/api/security)和[计费说明](https://docs.priorlabs.ai/api/metering)。没有授权时请使用本地方法。
+
+本次只检查了 SDK 版本选择、权限门槛、模拟概率抽样及错误处理。没有发出在线推理请求，未报告 TabPFN-4 质量、费用或速度。项目的 CGSS 评测脚本不提供托管模型选项。

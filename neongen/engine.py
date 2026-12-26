@@ -1,0 +1,211 @@
+"""The same backends and validation are used by the web app, CLI and benchmarks."""
+
+from typing import Literal, get_args
+
+import numpy as np
+import pandas as pd
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from . import sampling
+from .evaluation import cronbach_alpha, evaluate, row_matches
+from .schema import categoricals, data_warnings, validate
+
+Method = Literal[
+    "cart",
+    "chow-liu",
+    "copula",
+    "independent",
+    "ctgan",
+    "tabpfn-v2",
+    "tabpfn-v3.5-fast",
+    "tabpfn-v3.5",
+    "tabpfn-v4",
+]
+METHODS = get_args(Method)
+
+
+class Options(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    method: Method = "cart"
+    n_samples: int = Field(default=100, ge=1, le=100_000)
+    seed: int = Field(default=42, ge=0, le=2**32 - 1)
+    categorical: list[str] | None = None
+    exclude: list[str] = Field(default_factory=list)
+    scale: list[str] = Field(default_factory=list)
+    reverse: list[str] = Field(default_factory=list)
+    joint: list[str] = Field(default_factory=list)
+    balanced: bool = False
+    avoid_matches: bool = False
+    holdout: int = Field(default=0, ge=0, le=50)
+    min_leaf: int | None = Field(default=None, ge=1, le=100_000)
+    epochs: int = Field(default=500, ge=1, le=1000)
+    batch_size: int = Field(default=100, ge=2, le=2048)
+    pac: int = Field(default=10, ge=1, le=32)
+    context_rows: int = Field(default=512, ge=2, le=5000)
+
+    @model_validator(mode="after")
+    def validate_model(self):
+        if self.avoid_matches and self.method not in {"cart", "independent", "chow-liu", "copula"}:
+            raise ValueError("整行重合过滤仅适用于本地轻量方法")
+        if self.balanced and self.method != "cart":
+            raise ValueError("均衡抽样仅适用于 CART")
+        if self.method == "ctgan" and (self.batch_size % 2 or self.batch_size % self.pac):
+            raise ValueError("批次大小必须为偶数，且能被 PAC 整除")
+        if self.method == "tabpfn-v2" and self.context_rows > 1000:
+            raise ValueError("TabPFN v2 的 CPU 上下文最多 1,000 行")
+        return self
+
+
+def select_columns(data, options):
+    if not set(options.exclude).issubset(data):
+        raise ValueError("待排除的列不存在")
+    train = data.drop(columns=options.exclude)
+    cats = categoricals(train, options.categorical)
+    validate(train, cats)
+    if options.scale:
+        items = set(options.scale)
+        if (
+            len(items) < 2
+            or len(items) != len(options.scale)
+            or not items <= set(train) - set(cats)
+        ):
+            raise ValueError("量表请至少选择两道不重复的数值题")
+    if len(set(options.reverse)) != len(options.reverse) or not set(options.reverse) <= set(
+        options.scale
+    ):
+        raise ValueError("反向题必须属于所选量表且不能重复")
+    if len(train) < 2:
+        raise ValueError("合成至少需要两行数据")
+    if options.joint:
+        group = set(options.joint)
+        if options.method != "cart" or len(group) < 2 or len(group) != len(options.joint):
+            raise ValueError("联动抽样仅用于 CART，请选择至少两列且不重复")
+        if not group < set(train):
+            raise ValueError("联动列必须参与合成，请至少留一列在组外以免整行复制")
+    if options.method == "copula" and cats:
+        raise ValueError("高斯 Copula 只适用于有序数值，请排除无序分类列或改用 CART")
+    if options.method != "independent":
+        for name in cats:
+            if train[name].nunique(dropna=False) > 512:
+                raise ValueError(f"「{name}」超过 512 类，请合并选项或排除此列")
+    return train, cats
+
+
+def _sample(train, cats, opts, allow_remote):
+    size, seed = opts.n_samples, opts.seed
+    if opts.method == "cart":
+        return sampling.cart(train, cats, size, seed, opts.min_leaf, opts.joint, opts.balanced)
+    if opts.method == "chow-liu":
+        return sampling.chow_liu(train, cats, size, seed)
+    if opts.method == "copula":
+        return sampling.gaussian_copula(train, size, seed)
+    if opts.method == "independent":
+        return sampling.independent(train, size, seed)
+    if opts.method == "ctgan":
+        from generator import DataGenerator
+
+        model = DataGenerator()
+        processed = model.prepare_data(train, cats)
+        model.train(
+            processed, epochs=opts.epochs, batch_size=opts.batch_size, pac=opts.pac, seed=seed
+        )
+    else:
+        from tabpfn_generator import TabPFNGenerator
+
+        model = TabPFNGenerator(
+            version=opts.method.removeprefix("tabpfn-"),
+            seed=seed,
+            context_rows=opts.context_rows,
+            allow_remote=allow_remote,
+        )
+        model.train(model.prepare_data(train, cats))
+    return model.generate(size)
+
+
+def _generate(train, cats, options, allow_remote):
+    """Bounded rejection sampling. Compare all retained fields, including nulls."""
+    if not options.avoid_matches:
+        return _sample(train, cats, options, allow_remote), 0
+    if len(train.columns) < 2 or train.nunique(dropna=False).gt(1).sum() < 2:
+        raise ValueError("至少需要两个有变化的字段才可能过滤整行重合")
+    accepted = []
+    remaining = options.n_samples
+    rejected = 0
+    batch = options
+    for attempt in range(4):
+        candidates = _sample(train, cats, batch, False)
+        matches = row_matches(train, candidates)
+        rejected += int(matches.sum())
+        keep = candidates.loc[~matches].iloc[:remaining]
+        accepted.append(keep)
+        remaining -= len(keep)
+        if not remaining:
+            return pd.concat(accepted, ignore_index=True), rejected
+        batch = options.model_copy(
+            update={
+                "n_samples": max(32, min(2 * remaining, options.n_samples)),
+                "seed": (options.seed + attempt + 1) % 2**32,
+            }
+        )
+    raise ValueError("过滤整行重合后，四轮抽样仍无法生成足够的新组合。请尝试其他方法或关闭过滤。")
+
+
+def _prepare(data, options):
+    if not options.holdout:
+        return (*select_columns(data, options), None)
+    size = (len(data) * options.holdout + 50) // 100
+    if size < 2 or len(data) - size < 2:
+        raise ValueError("训练和留出部分各需至少两行，请增加数据或调整留出比例")
+    # Positional split so duplicate user indices never pull held-out rows into training.
+    rng = np.random.default_rng([options.seed, 1])
+    positions = rng.permutation(len(data))
+    train, cats = select_columns(data.iloc[positions[size:]], options)
+    held = data.iloc[positions[:size]].drop(columns=options.exclude)
+    validate(held, cats)
+    return train, cats, held
+
+
+def synthesize(data: pd.DataFrame, options: Options, *, allow_remote=False) -> pd.DataFrame:
+    train, cats, _ = _prepare(data, options)
+    return _generate(train, cats, options, allow_remote)[0]
+
+
+def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False):
+    train, cats, held = _prepare(data, options)
+    generated, rejected = _generate(train, cats, options, allow_remote)
+    report = evaluate(train, generated, cats, reference=held)
+    if options.scale:
+        report["scale"] = {
+            "real": cronbach_alpha(train if held is None else held, options.scale, options.reverse),
+            "synthetic": cronbach_alpha(generated, options.scale, options.reverse),
+        }
+    report["settings"] = options.model_dump(exclude={"exclude"})
+    report["settings"]["categorical"] = cats
+    report["warnings"] = data_warnings(train, cats)
+    if held is not None:
+        report["holdout_matches"] = int(row_matches(held, generated).sum())
+        if len(held) < 30:
+            report["warnings"].append("留出样本不足 30 行，分布和关系误差可能波动较大。")
+        if report["holdout_matches"]:
+            report["warnings"].append(
+                f"另有 {report['holdout_matches']:,} 行可在留出集中找到。两种重合计数可能包含同一行。"
+            )
+    if options.avoid_matches:
+        report["rejected_rows"] = rejected
+        report["warnings"].append(
+            f"在候选行中共过滤 {rejected:,} 行与训练记录完全重合的记录。过滤会改变分布，不能保证匿名。"
+        )
+    if options.joint:
+        report["warnings"].append(
+            "联动字段按原样组合抽取，可能保留罕见组合及原有错误，请核对后再分享。"
+        )
+    if options.balanced:
+        report["warnings"].append("均衡抽样使叶内各记录被抽取次数尽量接近，也会保留更多稀有答案。")
+    if report["matched_rows"]:
+        report["warnings"].append(
+            f"有 {report['matched_rows']:,} 行与训练记录完全相同，分享前请检查重识别风险。"
+        )
+    if options.method == "cart" and 2 * (options.min_leaf or 2) > len(train):
+        report["warnings"].append("样本不足以分裂叶节点，各列或联动组将独立抽样。")
+    return generated, report

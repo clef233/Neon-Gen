@@ -1,0 +1,163 @@
+"""Optional Playwright end-to-end test. Run against a local python app.py process."""
+
+import argparse
+import csv
+import json
+import tempfile
+from pathlib import Path
+from zipfile import ZipFile
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def check_layout(page, name, folder):
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), name
+    if folder is not None:
+        page.screenshot(path=folder / (name + ".png"), full_page=True)
+
+
+def check_app(browser, url, width, folder):
+    page = browser.new_page(viewport={"width": width, "height": 960}, locale="zh-CN")
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.on(
+        "request",
+        lambda r: errors.append(r.url) if not r.url.startswith((url, "blob:", "data:")) else None,
+    )
+    page.on(
+        "console", lambda m: errors.append(m.text) if "Content Security Policy" in m.text else None
+    )
+    page.set_default_timeout(30000)
+    page.goto(url)
+    expect(page.locator("#dimensions")).to_contain_text("9 行", timeout=30000)
+    check_layout(page, f"workspace-{width}", folder)
+    page.click("#run")
+    expect(page.locator("#run-summary")).to_contain_text("100 行合成", timeout=30000)
+    check_layout(page, f"report-{width}", folder)
+    page.select_option("#column", "1")
+    expect(page.locator("#bars")).to_contain_text("男")
+    page.click('[data-tab="relations"]')
+    expect(page.locator("#relations tbody tr")).to_have_count(10)
+    page.click('[data-tab="results"]')
+    page.click('#results [aria-label="下一页"]')
+    expect(page.locator("#results .table-foot")).to_contain_text("11–20")
+    with tempfile.TemporaryDirectory() as tmp:
+        for ext in ["json", "csv", "xlsx"]:
+            with page.expect_download() as event:
+                page.click("#" + ext)
+            path = Path(tmp) / f"output.{ext}"
+            event.value.save_as(path)
+            if ext == "json":
+                report = json.loads(path.read_text("utf-8"))
+                assert report["synthetic_rows"] == 100 and len(report["pairs"]) == 21
+            elif ext == "csv":
+                with path.open(encoding="utf-8-sig", newline="") as f:
+                    assert len(list(csv.reader(f))) == 101
+            else:
+                with ZipFile(path) as z:
+                    assert "xl/worksheets/sheet1.xml" in z.namelist()
+    page.click("#back")
+    page.click("#help")
+    page.keyboard.press("Escape")
+    page.click("#upload")
+    page.set_input_files(
+        "#file", {"name": "invalid.csv", "mimeType": "text/csv", "buffer": b"a,a\n0,1\n2,3"}
+    )
+    expect(page.locator("#import-error")).to_contain_text("重复")
+    data = "编号,分组,题1,题2\n" + "\n".join(
+        f"{i:03d},<b>甲</b>,{1 + i % 5},{5 - i % 5}" for i in range(40)
+    )
+    page.set_input_files(
+        "#file", {"name": "test.csv", "mimeType": "text/csv", "buffer": data.encode()}
+    )
+    expect(page.locator("#dimensions")).to_contain_text("40 行")
+    expect(page.locator("#report-tab")).to_be_disabled()
+    expect(page.locator("#original-table b")).to_have_count(0)
+    page.select_option("#method", "copula")
+    expect(page.locator("#run")).to_be_disabled()
+    page.click("#fields-tab")
+    for name in ["编号", "分组"]:
+        page.get_by_label(name + "处理方式").select_option("exclude")
+    page.get_by_label("题1量表计分").select_option("+")
+    expect(page.locator("#run")).to_be_disabled()
+    page.get_by_label("题2量表计分").select_option("-")
+    page.fill("#rows", "73")
+    page.check("#holdout")
+    page.click("#run")
+    expect(page.locator("#run-summary")).to_contain_text("73 行合成")
+    expect(page.locator("#run-summary")).to_contain_text("32 行训练 · 8 行留出")
+    expect(page.locator("#reference-label")).to_have_text("留出数据")
+    page.click('[data-tab="relations"]')
+    expect(page.locator("#relations")).to_contain_text("Cronbach α")
+    page.click("#back")
+    page.click("#reset-settings")
+    expect(page.locator("#method")).to_have_value("cart")
+    expect(page.locator("#rows")).to_have_value("40")
+    page.get_by_label("分组处理方式").select_option("categorical")
+    page.click("#advanced summary")
+    page.check("#balanced")
+    page.locator("#joint label", has_text="题1").click()
+    expect(page.locator("#run")).to_be_disabled()
+    page.locator("#joint label", has_text="题2").click()
+    check_layout(page, f"settings-{width}", folder)
+    page.click("#run")
+    expect(page.locator("#warnings")).to_contain_text("联动")
+    expect(page.locator("#run-summary")).to_contain_text("均衡")
+    page.click('[data-tab="results"]')
+    expect(page.locator("#results")).to_contain_text("只出现一次")
+    page.click("#back")
+    page.click("#example")
+    expect(page.locator("#demo-tag")).to_be_visible()
+    expect(page.locator("#report-tab")).to_be_disabled()
+    page.click("#reset-settings")
+    page.check("#avoid")
+    page.click("#run")
+    expect(page.locator("#warnings")).to_contain_text("过滤")
+    expect(page.locator("#metrics strong").last).to_have_text("0.0%")
+    page.goto(url + "benchmarks")
+    expect(page.locator("#metric-name")).to_contain_text("K-Marginal")
+    expect(page.locator("#plot")).to_contain_text("919.4")
+    expect(page.locator("#difference")).to_have_text("+11.0 分 ± 1.4")
+    expect(page.locator("#wins")).to_have_text("3 / 0 / 0")
+    page.locator("#pair-card summary").click()
+    expect(page.locator("#seed-scores tbody tr")).to_have_count(3)
+    page.select_option("#metric", "unique_matches")
+    expect(page.locator("#difference")).to_have_text("-86.0条 ± 1.0")
+    expect(page.locator("#wins")).to_have_text("3 / 0 / 0")
+    page.select_option("#metric", "kmarginal")
+    check_layout(page, f"benchmarks-{width}", folder)
+    page.click('#studies [value="cgss"]')
+    expect(page.locator("#size")).to_have_value("512")
+    expect(page.locator("#wins")).to_have_text("8 / 0 / 2")
+    expect(page.locator("#seed-scores tbody tr")).to_have_count(10)
+    page.select_option("#baseline", "ctgan")
+    page.select_option("#metric", "pair_tv")
+    expect(page.locator("#wins")).to_have_text("10 / 0 / 0")
+    page.select_option("#scenario", "2018-2021")
+    expect(page.locator('#metric option[value="nearest_train"]')).to_have_count(0)
+    page.select_option("#size", "1024")
+    expect(page.locator("#baseline")).to_have_value("cart")
+    page.select_option("#metric", "upward_gap")
+    expect(page.locator("#plot")).to_contain_text("-4.26pp")
+    check_layout(page, f"cgss-{width}", folder)
+    for study in ["gss", "bfi", "adult", "associations"]:
+        page.click(f'#studies [value="{study}"]')
+        assert page.locator("#plot .range").count() > 3
+        assert "NaN" not in page.locator("main").inner_text()
+    assert not errors, errors
+    page.close()
+    print(f"Passed {width}px", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=3000)
+    parser.add_argument("--chromium")
+    parser.add_argument("--screenshots", type=Path)
+    parser.add_argument("--widths", nargs="+", type=int, default=[1440, 390])
+    args = parser.parse_args()
+    with sync_playwright() as tool:
+        browser = tool.chromium.launch(executable_path=args.chromium, headless=True)
+        for width in args.widths:
+            check_app(browser, f"http://127.0.0.1:{args.port}/", width, args.screenshots)
+        browser.close()

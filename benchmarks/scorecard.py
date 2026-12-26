@@ -1,0 +1,154 @@
+"""Collect per-run statistics and render the same scorecard online or offline."""
+
+import argparse
+import csv
+import json
+import math
+from base64 import b64encode
+from collections import defaultdict
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+WEB = HERE.parent / "web"
+SCORES = HERE / "scores"
+SURVEY = "dataset,n,seed,method,marginal_tv,pair_tv,missing_gap,train_match,nearest_train,"
+EXTERNAL = "dataset,method,seed,rows,train_match,"
+SCHEMAS = {
+    "sdnist": EXTERNAL
+    + "kmarginal,unique_matches,unique_target,age_violations,work_violations,housing_violations",
+    "adult": EXTERNAL + "shape,trend,quality,cpu_auc",
+    "cgss": "train_year,test_year,n,seed,method,marginal_tv,pair_tv,missing_gap,train_match,"
+    "spearman_mae,ladder_tv,direction_tv,upward_gap,fairness_auc,nearest_train",
+    "associations": "year,seed,method,train_match,valid_rate_error,fair_rate_pp_error,gap_pp_error,adjusted_pp_error,same_sign",
+    "gss": SURVEY + "religion_denom_tv,tstr_auc",
+    "bfi": SURVEY + "spearman_mae,alpha_mae",
+}
+
+
+def _read(path):
+    with path.open(encoding="utf-8", newline="") as source:
+        if path.suffix == ".json":
+            yield from json.load(source)
+        else:
+            yield from csv.DictReader(source)
+
+
+def collect(name, paths):
+    """Require the metric schema. Never bundle arbitrary input tables or timing logs."""
+    keys = SCHEMAS[name].split(",")
+    result = []
+    seen = set()
+    for path in paths:
+        for row in _read(path):
+            if set(row) - {"seconds"} != set(keys):
+                raise ValueError(f"Unexpected columns in {path.name}")
+            record = {}
+            for key in keys:
+                value = row[key]
+                if key in {"dataset", "method"}:
+                    record[key] = value
+                elif key == "same_sign":
+                    record[key] = int(
+                        {"True": True, "False": False, "1": True, "0": False}[str(value)]
+                    )
+                elif key == "nearest_train" and row.get("train_year") != row.get("test_year"):
+                    record[key] = None
+                else:
+                    number = float(value)
+                    if not math.isfinite(number):
+                        raise ValueError(f"Invalid {key} in {path.name}")
+                    record[key] = int(number) if number.is_integer() else float(f"{number:.9g}")
+            index = tuple(
+                record.get(f)
+                for f in ("dataset", "year", "train_year", "test_year", "n", "method", "seed")
+            )
+            if index in seen:
+                raise ValueError(f"Duplicate run {index}")
+            seen.add(index)
+            result.append(record)
+    if not result:
+        raise ValueError(f"Empty {name} results")
+    return result
+
+
+def _check_design(name, rows):
+    """Keep each comparison paired, including when a user provides just one study."""
+    groups = defaultdict(lambda: defaultdict(set))
+    for row in rows:
+        if name == "cgss":
+            scope = (row["train_year"], row["test_year"])
+            supported = scope in {(2018, 2018), (2021, 2021), (2018, 2021)}
+        elif name == "associations":
+            scope = row["year"]
+            supported = scope in {2018, 2021}
+        else:
+            scope = row["dataset"]
+            supported = scope in ({"ma", "tx", "national"} if name == "sdnist" else {name})
+        if not supported:
+            raise ValueError(f"Unsupported {name} scope: {scope}")
+        size = row.get("n", row.get("rows", 4096))
+        groups[(scope, size)][row["method"]].add(row["seed"])
+    for label, methods in groups.items():
+        if len({frozenset(seeds) for seeds in methods.values()}) != 1:
+            raise ValueError(f"Unpaired seeds in {name} {label}")
+
+
+def render(*, offline=False, directory=SCORES):
+    # Only the six named summaries are eligible. Never look for arbitrary input tables.
+    results = {}
+    for name in SCHEMAS:
+        source = directory / f"{name}.csv"
+        if directory != SCORES and not source.exists():
+            continue
+        results[name] = collect(name, [source])
+        _check_design(name, results[name])
+    if not results:
+        raise ValueError("未找到命名匹配的评测统计表")
+    payload = json.dumps(results, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    page = (WEB / "benchmarks.html").read_text(encoding="utf-8")
+    if directory != SCORES:
+        page = page.replace("2026.12", "本地复评")
+    if offline:
+        icon = b64encode((WEB / "mark.svg").read_bytes()).decode()
+        page = page.replace("static/mark.svg", "data:image/svg+xml;base64," + icon)
+        page = page.replace(
+            '<link rel="stylesheet" href="static/style.css">',
+            "<style>" + (WEB / "style.css").read_text(encoding="utf-8") + "</style>",
+        )
+        page = page.replace(
+            '<script src="static/benchmarks.js"></script>',
+            "<script>" + (WEB / "benchmarks.js").read_text(encoding="utf-8") + "</script>",
+        )
+    return page.replace("<!--SCORES-->", payload.replace("<", "\\u003c"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--collect", choices=SCHEMAS, help="把一个实验的各批次汇总为 CSV")
+    parser.add_argument("--input", type=Path, nargs="+")
+    parser.add_argument("--directory", type=Path, help="收录一组或多组复评统计 CSV 的目录")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    if args.collect:
+        if args.directory or not args.input or args.output.suffix.lower() != ".csv":
+            parser.error("请指定 --input 文件和新的 CSV 输出路径")
+        records = collect(args.collect, args.input)
+        with args.output.open("x", encoding="utf-8", newline="") as out:
+            writer = csv.DictWriter(
+                out, fieldnames=SCHEMAS[args.collect].split(","), lineterminator="\n"
+            )
+            writer.writeheader()
+            writer.writerows(records)
+    else:
+        if args.input or args.output.suffix.lower() != ".html":
+            parser.error("请指定新的 HTML 输出路径")
+        try:
+            page = render(offline=True, directory=args.directory or SCORES)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        with args.output.open("x", encoding="utf-8") as out:
+            out.write(page)
+
+
+if __name__ == "__main__":
+    main()

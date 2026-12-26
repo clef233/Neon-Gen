@@ -1,209 +1,196 @@
-import streamlit as st
-import pandas as pd
-from generator import DataGenerator
-import plotly.graph_objects as go
-import io
+"""Stateless local web workbench. Start with python app.py."""
 
-st.set_page_config(page_title="问卷数据生成器", layout="wide")
+import argparse
+import logging
+from base64 import b64encode
+from importlib.util import find_spec
+from pathlib import Path
+from threading import BoundedSemaphore
 
-# ---- 统一默认参数 ----
-DEFAULT_EPOCHS = 500
-DEFAULT_BATCH_SIZE = 100
-DEFAULT_PAC = 10
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+
+from benchmarks.scorecard import render as render_scorecard
+from neongen.engine import Options, generate_report
+from neongen.schema import categoricals, data_warnings, is_numeric, possible_identifier
+from neongen.tables import MAX_FILE, export_table, read_table
+
+ROOT = Path(__file__).resolve().parent
+logger = logging.getLogger(__name__)
+WEB = ROOT / "web"
+EXAMPLE = ROOT / "问卷调查数据示例.csv"
+MAX_OUTPUT_ROWS = 10_000
+MAX_OUTPUT_CELLS = 250_000
+METHODS = ["cart", "chow-liu", "copula", "independent"]
+if find_spec("ctgan"):
+    METHODS.append("ctgan")
+
+# CTGAN changes process-global RNG state during training. Bound concurrent work
+# and keep health checks responsive while a generation is running.
+generation_slot = BoundedSemaphore(1)
+app = FastAPI(title="Neon-Gen", docs_url=None, redoc_url=None, openapi_url=None)
+app.mount("/static", StaticFiles(directory=WEB), name="static")
 
 
-def load_data(file):
+@app.middleware("http")
+async def protect_uploads(request: Request, call_next):
+    if request.method == "POST":
+        length = request.headers.get("content-length", "")
+        if not length.isdecimal() or len(length) > 10 or int(length) > MAX_FILE + 65536:
+            return JSONResponse({"detail": "请提供文件大小，文件不能超过 8 MiB"}, status_code=413)
+        if request.headers.get("sec-fetch-site") not in {None, "same-origin", "none"}:
+            return JSONResponse({"detail": "仅接受同源请求"}, status_code=403)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        "object-src 'none'; base-uri 'none'; form-action 'self'"
+    )
+    return response
+
+
+@app.get("/")
+def home():
+    return FileResponse(WEB / "index.html")
+
+
+@app.get("/benchmarks", response_class=HTMLResponse)
+def benchmarks():
+    return render_scorecard()
+
+
+@app.get("/healthz")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/api/config")
+def config():
+    return {
+        "methods": METHODS,
+        "max_rows": MAX_OUTPUT_ROWS,
+        "max_cells": MAX_OUTPUT_CELLS,
+        "max_bytes": MAX_FILE,
+        "example": EXAMPLE.name,
+    }
+
+
+@app.get("/api/example")
+def example():
+    return FileResponse(EXAMPLE, media_type="text/csv", filename=EXAMPLE.name)
+
+
+def preview(frame):
+    values = frame.head(50).astype(object)
+    return values.where(values.notna(), None).values.tolist()
+
+
+def inspect_data(frame):
+    cats = categoricals(frame)
+    return {
+        "rows": len(frame),
+        "preview": preview(frame),
+        "warnings": data_warnings(frame, cats),
+        "columns": [
+            {
+                "name": name,
+                "numeric": is_numeric(col),
+                "review": possible_identifier(name, col, name in cats),
+                "missing": int(col.isna().sum()),
+                "unique": int(col.nunique()),
+            }
+            for name, col in frame.items()
+        ],
+    }
+
+
+def validate_job(frame, options):
+    if options.method not in METHODS:
+        raise ValueError("此服务未启用该方法，请选择可用的本地方法")
+    active = frame.columns.difference(options.exclude)
+    if options.n_samples > MAX_OUTPUT_ROWS or len(active) * options.n_samples > MAX_OUTPUT_CELLS:
+        raise ValueError("网页导出最多 10,000 行、250,000 个单元格，请减少行数或列数")
+    max_chars = sum(frame[c].str.len().max() for c in active if frame[c].dtype == "string")
+    if max_chars * options.n_samples > 8_000_000:
+        raise ValueError("预计导出文本过大，请减少行数或排除长文本列")
+    if options.method in {"cart", "ctgan"}:
+        cats = categoricals(frame[active], options.categorical)
+        width = sum(frame[c].nunique(dropna=False) for c in cats) + 2 * len(active)
+        if width * (len(frame) + options.n_samples) > 16_000_000:
+            raise ValueError("分类展开后数据过大，请排除标识符或合并选项")
+        if options.method == "ctgan" and (
+            width * options.pac > 15_000
+            or options.epochs * max(1, len(frame) // options.batch_size) > 50_000
+        ):
+            raise ValueError("CTGAN 训练规模过大，请调小轮数、PAC 或减少字段")
+
+
+def process(filename, content, settings):
     try:
-        if file.name.endswith('.xlsx'):
-            df = pd.read_excel(file)
-        elif file.name.endswith('.csv'):
-            df = pd.read_csv(file)
-        else:
-            st.error('请上传 .xlsx 或 .csv 格式的文件')
-            return None
-        return df
-    except Exception as e:
-        st.error(f'文件读取错误: {str(e)}')
-        return None
+        frame = read_table(filename, content)
+        if settings is None:
+            return JSONResponse(inspect_data(frame))
+        options = Options.model_validate_json(settings)
+        validate_job(frame, options)
+        generated, report = generate_report(frame, options)
+        # Return both files with the exact previewed run. No session or download storage.
+        files = {
+            ext: b64encode(export_table(generated, "." + ext)).decode("ascii")
+            for ext in ("csv", "xlsx")
+        }
+        return JSONResponse({"preview": preview(generated), "report": report, "files": files})
+    except ValidationError as exc:
+        first = exc.errors(include_input=False, include_url=False)[0]
+        message = first["msg"].removeprefix("Value error, ")
+        if first["loc"]:
+            message = f"参数格式或范围有误（{first['loc'][0]}）"
+        raise HTTPException(422, message) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception as exc:
+        # Never log submitted rows, filenames, or model exception text.
+        logger.error("Table processing failed (%s)", type(exc).__name__)
+        raise HTTPException(422, "处理失败，请检查文件格式、数据类型或更换合成方法") from exc
 
 
-def plot_distribution_comparison(original_data, synthetic_data, column):
-    """绘制分布对比图"""
-    if pd.api.types.is_numeric_dtype(original_data[column]):
-        fig = go.Figure()
-        fig.add_trace(go.Histogram(x=original_data[column], name='原始数据', opacity=0.7))
-        fig.add_trace(go.Histogram(x=synthetic_data[column], name='生成数据', opacity=0.7))
-        fig.update_layout(
-            title=f'{column} 分布对比',
-            barmode='overlay',
-            xaxis_title=column,
-            yaxis_title='频数',
-        )
-    else:
-        # 类别对齐：取两边的并集，缺的补 0
-        all_categories = sorted(
-            set(original_data[column].dropna().unique()) | set(synthetic_data[column].dropna().unique()),
-            key=str,
-        )
-        orig_counts = original_data[column].value_counts(normalize=True)
-        syn_counts = synthetic_data[column].value_counts(normalize=True)
-
-        orig_values = [orig_counts.get(c, 0) for c in all_categories]
-        syn_values = [syn_counts.get(c, 0) for c in all_categories]
-        cat_labels = [str(c) for c in all_categories]
-
-        fig = go.Figure()
-        fig.add_trace(go.Bar(x=cat_labels, y=orig_values, name='原始数据', opacity=0.7))
-        fig.add_trace(go.Bar(x=cat_labels, y=syn_values, name='生成数据', opacity=0.7))
-        fig.update_layout(
-            title=f'{column} 分布对比',
-            xaxis_title=column,
-            yaxis_title='比例',
-            barmode='group',
-        )
-
-    return fig
+async def handle(request, generate):
+    async with request.form(max_files=1, max_fields=1, max_part_size=65536) as form:
+        upload = form.get("file")
+        settings = form.get("options", "{}") if generate else None
+        if not isinstance(upload, UploadFile) or not upload.filename:
+            raise HTTPException(422, "请选择 CSV 或 XLSX 文件")
+        if generate and not isinstance(settings, str):
+            raise HTTPException(422, "合成参数必须为 JSON")
+        content = await upload.read(MAX_FILE + 1)
+        return await run_in_threadpool(process, upload.filename, content, settings)
 
 
-def render_evaluation_table(eval_results):
-    """渲染评估指标表格"""
-    num_rows = []
-    cat_rows = []
-
-    for col, info in eval_results.items():
-        if col.startswith('_'):
-            continue
-        if info['type'] == 'numerical':
-            num_rows.append({
-                '列名': col,
-                '原始均值': round(info['original_mean'], 4),
-                '生成均值': round(info['synthetic_mean'], 4),
-                '均值差': round(info['mean_diff'], 4),
-                '原始标准差': round(info['original_std'], 4),
-                '生成标准差': round(info['synthetic_std'], 4),
-                '标准差差': round(info['std_diff'], 4),
-                '原始范围': f"[{info['original_min']}, {info['original_max']}]",
-                '生成范围': f"[{info['synthetic_min']}, {info['synthetic_max']}]",
-            })
-        else:
-            cat_rows.append({
-                '列名': col,
-                'TVD (总变差距离)': round(info['tvd'], 4),
-                '说明': '0=完全一致，1=完全不同',
-            })
-
-    if num_rows:
-        st.write("**数值列**")
-        st.dataframe(pd.DataFrame(num_rows), width="stretch")
-
-    if cat_rows:
-        st.write("**分类列**")
-        st.dataframe(pd.DataFrame(cat_rows), width="stretch")
-
-    dup = eval_results.get('_duplicate_rows', 0)
-    if dup > 0:
-        st.warning(f"生成数据中有 {dup} 行与原始数据完全相同，样本量较小时属正常现象。")
-    else:
-        st.info("生成数据中没有与原始数据完全相同的行。")
+@app.post("/api/inspect")
+async def inspect_file(request: Request):
+    return await handle(request, False)
 
 
-def main():
-    st.title('问卷数据生成器')
-
-    backend = st.selectbox("生成后端", ["CTGAN", "TabPFN 3.5 Fast (CPU)", "TabPFN 3.5 (CPU)"])
-
-    uploaded_file = st.file_uploader("上传数据文件 (XLSX/CSV)", type=['xlsx', 'csv'])
-
-    if uploaded_file is not None:
-        df = load_data(uploaded_file)
-
-        if df is not None:
-            st.write("数据预览:")
-            st.dataframe(df.head())
-
-            st.write("选择分类变量:")
-            categorical_columns = st.multiselect(
-                "选择分类变量（含数字编码的选项）",
-                df.columns.tolist(),
-                default=[
-                    col for col, dtype in df.dtypes.items()
-                    if not pd.api.types.is_numeric_dtype(dtype) or pd.api.types.is_bool_dtype(dtype)
-                ],
-            )
-
-            n_samples = st.number_input("生成样本数", min_value=1, value=len(df))
-            param_ok = True
-            if backend == "CTGAN":
-                col1, col2, col3 = st.columns(3)
-                epochs = col1.number_input("训练轮数", min_value=1, value=DEFAULT_EPOCHS)
-                batch_size = col2.number_input("批次大小（偶数）", min_value=2, value=DEFAULT_BATCH_SIZE, step=2)
-                pac = col3.number_input("PAC值", min_value=1, value=DEFAULT_PAC)
-                param_ok = batch_size % 2 == 0 and batch_size % pac == 0
-                if not param_ok:
-                    st.warning("批次大小必须为偶数，且能被 PAC 整除")
-            else:
-                context_rows = st.number_input("用于条件预测的最大原始行数", 1, 1000, 512)
-                st.caption("超出上限时随机抽取原始行。模型按上传文件的列顺序逐列生成，首次使用需下载权重。")
-
-            if st.button("训练模型并生成数据", disabled=not param_ok):
-                try:
-                    if backend == "CTGAN":
-                        generator = DataGenerator()
-                        options = dict(epochs=epochs, batch_size=batch_size, pac=pac)
-                    else:
-                        from tabpfn_generator import TabPFNGenerator
-                        version = "v3.5-fast" if "Fast" in backend else "v3.5"
-                        generator = TabPFNGenerator(version=version, context_rows=context_rows)
-                        options = {}
-                    with st.spinner('准备数据...'):
-                        processed_df = generator.prepare_data(df, categorical_columns)
-
-                    with st.spinner('训练模型中...'):
-                        success = generator.train(processed_df, **options)
-
-                    if success:
-                        with st.spinner('生成数据中...'):
-                            synthetic_df = generator.generate(n_samples)
-
-                        if synthetic_df is not None:
-                            st.success('数据生成成功!')
-
-                            # 评估指标表格
-                            st.write("### 评估指标")
-                            eval_results = generator.evaluate(synthetic_df)
-                            render_evaluation_table(eval_results)
-
-                            # 分布对比图
-                            st.write("### 数据分布对比")
-                            for column in df.columns:
-                                fig = plot_distribution_comparison(df, synthetic_df, column)
-                                st.plotly_chart(fig, width="stretch")
-
-                            st.write("### 生成数据预览:")
-                            st.dataframe(synthetic_df.head())
-
-                            # 下载
-                            buffer = io.BytesIO()
-                            with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
-                                synthetic_df.to_excel(writer, index=False)
-                            buffer.seek(0)
-
-                            st.download_button(
-                                label="下载生成的数据 (xlsx)",
-                                data=buffer.getvalue(),
-                                file_name="generated_data.xlsx",
-                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            )
-                        else:
-                            st.error('数据生成失败')
-                    else:
-                        st.error('模型训练失败')
-
-                except ValueError as e:
-                    st.error(str(e))
-                except Exception as e:
-                    st.error(f'发生错误: {str(e)}')
+@app.post("/api/generate")
+async def generate_file(request: Request):
+    if not generation_slot.acquire(blocking=False):
+        raise HTTPException(429, "正在处理另一个合成任务，请稍后再试")
+    try:
+        return await handle(request, True)
+    finally:
+        generation_slot.release()
 
 
 if __name__ == "__main__":
-    main()
+    import uvicorn
+
+    parser = argparse.ArgumentParser(description="启动 Neon-Gen 问卷合成工作台")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=3000)
+    args = parser.parse_args()
+    uvicorn.run(app, host=args.host, port=args.port)

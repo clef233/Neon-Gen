@@ -1,15 +1,31 @@
-"""CPU-only, column-by-column sampling from TabPFN conditional distributions."""
+"""Conditional TabPFN sampling. Local CPU through v3.5, opt-in Prior Labs API for v4."""
+
 import os
 
 import numpy as np
 import pandas as pd
 
 from generator import DataGenerator
+from neongen.schema import bin_numbers
 
 
 class TabPFNGenerator(DataGenerator):
-    def __init__(self, version="v3.5-fast", seed=42, context_rows=512, batch_rows=128):
+    def __init__(
+        self, version="v3.5-fast", seed=42, context_rows=512, batch_rows=None, *, allow_remote=False
+    ):
         super().__init__()
+        if version not in {"v2", "v3.5", "v3.5-fast", "v4"}:
+            raise ValueError("不支持的 TabPFN 版本")
+        if version == "v4":
+            if not allow_remote:
+                raise ValueError(
+                    "TabPFN-4 会将数据发送到 Prior Labs 且可能计费，请显式指定 --allow-remote"
+                )
+            if not os.environ.get("TABPFN_TOKEN", "").strip():
+                raise ValueError("请在环境变量中设置 TABPFN_TOKEN")
+        if batch_rows is None:
+            # Minimize separately metered API calls. Local inference is memory-bound.
+            batch_rows = 10000 if version == "v4" else 128
         if context_rows < 1 or batch_rows < 1:
             raise ValueError("context_rows 和 batch_rows 必须为正数")
         self.version = version
@@ -19,22 +35,41 @@ class TabPFNGenerator(DataGenerator):
         self.context = None
 
     def prepare_data(self, df, categorical_columns=None):
-        # Preserve original category labels, numeric codes and actual missing values.
         self.context = None
-        self.categorical_columns = [] if categorical_columns is None else list(categorical_columns)
-        self.numerical_columns = [c for c in df if c not in self.categorical_columns]
-        for c in self.numerical_columns:
-            if not pd.api.types.is_numeric_dtype(df[c]) and df[c].notna().any():
-                raise ValueError(f"请将 {c} 设为分类变量")
-        self.original_data = df
-        return df
+        return super().prepare_data(df, categorical_columns)
 
     def train(self, df):
-        if df.empty or not df.columns.is_unique:
-            raise ValueError("请提供有记录且列名唯一的数据")
+        if self.original_data is None or not df.equals(self.original_data):
+            raise ValueError("请先对训练数据调用 prepare_data")
         self.context = df.sample(min(len(df), self.context_rows), random_state=self.seed)
         self.rng = np.random.default_rng(self.seed)
         return True
+
+    def _classifier(self, categorical_indices):
+        settings = {
+            "n_estimators": 1,
+            "random_state": self.seed,
+            "categorical_features_indices": list(categorical_indices),
+        }
+        if self.version == "v4":
+            try:
+                from tabpfn_client import TabPFNClassifier
+            except ImportError as exc:
+                raise RuntimeError("请先安装 requirements-tabpfn4.txt 中的可选依赖") from exc
+            return TabPFNClassifier.create_default_for_version("v4", **settings)
+
+        os.environ.setdefault("TABPFN_NO_BROWSER", "1")
+        try:
+            from tabpfn import TabPFNClassifier
+            from tabpfn.constants import ModelVersion
+        except ImportError as exc:
+            raise RuntimeError("请先安装 requirements-tabpfn.txt 中的可选依赖") from exc
+        return TabPFNClassifier.create_default_for_version(
+            ModelVersion(self.version),
+            device="cpu",
+            fit_mode="fit_preprocessors",
+            **settings,
+        )
 
     def _draw_codes(self, train_x, test_x, codes, categorical_indices):
         """Draw class labels. Partition wide vocabularies into conditional subgroups."""
@@ -52,31 +87,34 @@ class TabPFNGenerator(DataGenerator):
             for group in np.unique(chosen):
                 train_mask, test_mask = groups == group, chosen == group
                 result[test_mask] = self._draw_codes(
-                    train_x[train_mask], test_x[test_mask], codes[train_mask],
+                    train_x[train_mask],
+                    test_x[test_mask],
+                    codes[train_mask],
                     categorical_indices,
                 )
             return result
 
-        os.environ.setdefault("TABPFN_NO_BROWSER", "1")
-        from tabpfn import TabPFNClassifier
-        from tabpfn.constants import ModelVersion
-        import torch
-
-        torch.set_num_threads(1)
-        classifier = TabPFNClassifier.create_default_for_version(
-            ModelVersion(self.version), device="cpu", n_estimators=1,
-            fit_mode="fit_preprocessors", categorical_features_indices=categorical_indices,
-            random_state=self.seed,
-        )
+        classifier = self._classifier(categorical_indices)
         classifier.fit(train_x, codes)
+        classes = np.asarray(classifier.classes_)
+        if classes.ndim != 1 or not np.array_equal(np.sort(classes), labels):
+            raise RuntimeError("TabPFN 返回的类别与训练选项不一致")
         result = np.empty(len(test_x), dtype=int)
         for start in range(0, len(test_x), self.batch_rows):
-            block = test_x[start:start + self.batch_rows]
-            probs = classifier.predict_proba(block).astype(float)
+            block = test_x[start : start + self.batch_rows]
+            probs = np.asarray(classifier.predict_proba(block), dtype=float)
+            if (
+                probs.shape != (len(block), len(classes))
+                or not np.isfinite(probs).all()
+                or (probs < 0).any()
+                or (probs > 1.00001).any()
+                or (probs.sum(axis=1) <= 0).any()
+            ):
+                raise RuntimeError("TabPFN 返回了无效的类别概率")
             cdf = np.cumsum(probs / probs.sum(axis=1, keepdims=True), axis=1)
             cdf[:, -1] = 1.0
-            idx = (self.rng.random((len(block), 1)) > cdf).sum(axis=1)
-            result[start:start + len(block)] = classifier.classes_[idx]
+            idx = (self.rng.random((len(block), 1)) >= cdf).sum(axis=1)
+            result[start : start + len(block)] = classes[idx]
         return result
 
     def generate(self, n_samples):
@@ -92,12 +130,12 @@ class TabPFNGenerator(DataGenerator):
                 codes, values = pd.factorize(column, use_na_sentinel=False)
             else:
                 numbers = column.to_numpy(dtype=float, na_value=np.nan)
-                valid = numbers[~np.isnan(numbers)]
-                if len(valid) and not np.isfinite(valid).all():
-                    raise ValueError(f"{name} 包含无穷值")
-                # Up to nine equal-frequency bins plus an explicit missing category.
-                edges = np.unique(np.quantile(valid, np.arange(1, 9) / 9)) if len(valid) else []
-                codes = np.where(np.isnan(numbers), -1, np.searchsorted(edges, numbers))
+                # Up to nine target classes plus an explicit missing class.
+                codes = (
+                    pd.factorize(column)[0]
+                    if column.nunique() <= 9
+                    else bin_numbers(column, column, bins=9)
+                )
             chosen = self._draw_codes(train_x, test_x, codes, categorical_indices)
             if categorical:
                 generated[name] = pd.Series(values.take(chosen), dtype=column.dtype)

@@ -1,73 +1,96 @@
-# 近期正在重构和清理代码，希望引入更多的方法并保持生成的鲁棒性和有效性
+# Neon-Gen · 问卷数据合成
 
-# Neon-Gen 问卷数据生成器
+用一张问卷表生成模拟回答，检查题目分布、题间关系和原记录重合情况。适合测试分析流程、制作教学数据与研究合成方法。请保留“模拟数据”标识，严禁将输出伪装为真实访谈、扩充实际调查样本或用于学术造假。
 
-本项目用于合成问卷数据。此实验分支保留默认后端 CTGAN，并提供 CPU 本地推理的 TabPFN 3.5 Fast 和 3.5 标准版。
-提供*在线演示*
-https://neon-gen-ajmybve5pc69dvcnt8arvg.streamlit.app/
+当前工作台由 FastAPI 和本地 HTML、CSS、JavaScript 提供。基础安装可在 CPU 上运行，无需 Streamlit、模型权重、外部 API 或前端构建工具。
 
-## 原论文：
-Modeling Tabular data using Conditional GAN 	
-arXiv:1907.00503 [cs.LG] 
-https://doi.org/10.48550/arXiv.1907.00503
-NeurIPS 2019
+[评测结果](benchmarks/README.md) · [完整复现步骤](benchmarks/REPRODUCE.md) · [可选模型](docs/models.md) · [示例 CSV](问卷调查数据示例.csv)
 
-## 功能特点
+![工作台载入项目内置的 9 行演示数据，左侧显示问卷，右侧选择模型和验证方式](docs/workbench.png)
 
-- 📊 支持多种数据类型的处理（数值型、分类型）
-- 🎯 保持原始数据的统计特性（大概）
-- 🖥️ 友好的 Web 界面，基于 Streamlit 开发
-- 📈 实时数据预览和下载功能
-- 🤤 基于条件对抗生成网络🤤
-- P   C   R 扩增（确信）
+## 本地启动
 
-## 模型参数说明
+请用 Python 3.11 或 3.12，在项目根目录执行。Windows PowerShell 可用 `.venv\Scripts\Activate.ps1` 激活环境。
 
-### 批次大小（Batch Size）
-- **必须为偶数**
-- 默认值：100
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python app.py
+```
 
-### pac=10
-- pac=10
-### 训练轮次（Epochs）
-- 推荐范围：100 - 1000
-- 默认值：500
+在浏览器访问 [本机工作台](http://127.0.0.1:3000/)。先用内置 9 行示例点击「开始合成」，再导入自己的表。示例只用于验证流程。顶部「基准评测」可查看独立的实验结果，不读取当前问卷。
 
-### 生成数量
-- 可根据实际需求设置
+- 服务状态可在 [健康检查](http://127.0.0.1:3000/healthz) 查看。端口冲突时用 `python app.py --port 3001`，访问对应端口。
+- 请通过运行中的服务访问页面，直接打开 HTML 文件无法调用后端。旧版 Streamlit 云端入口已从使用指南移除。早期启动故障缺少可复现的日志，具体原因未确认。
+- 网页默认仅监听本机。上传和生成由当前服务进程处理，无持久化问卷库，不调用托管模型。远程开发容器中的服务运行在远端，请保持端口私有。服务没有账号或访问控制，请勿直接暴露到公网。
 
-## 使用方法
+## 处理问卷
 
-1. 准备数据
-   - 支持 CSV ,xlsx格式
-   - 确保数据已经过基础清洗
-   - 建议移除敏感信息
+1. 首行填写不重复的列名，每行一份回答。支持 UTF-8、GB18030 的 CSV 及 XLSX 的第一张工作表。请先把公式粘贴为值。空单元格视为缺失，字符串 `None`、`NA` 保留为选项。特殊编码须按对应问卷处理。
+2. 导入前去掉姓名、电话、详细地址和自由文本。再到「字段设置」检查是否需要排除编号等列。数字选项若无顺序，例如地区编号，请设为分类。等级题可以保留数值。
+3. 一次只选一个量表，至少选两道数值题，按计分键设置正向或反向。报告用完整回答计算原始 Cronbach α。不同量表的题不宜合并计算。
+4. 选择方法、生成行数和随机种子。默认比较训练表和合成表。勾选「留出 20% 验证」后，约五分之一的回答只用于评测，按行随机划分，未按家庭、被访者或时间分组。
+5. 合成后查看分布、题间关系和原行重合，下载同一次生成的 CSV、XLSX 或 JSON 诊断报告。更换文件或刷新页面会清空最近的结果。报告可能包含原始选项文本，请按敏感文件处理。
 
-2. 上传数据
-    - 点点按钮
-    
-3. 设置参数
-   - 选择非数值列
-   - 调整模型参数
-   - 设置生成数量
+### 选择方法
 
-4. 开始生成
-   - 点击"开始生成"按钮
-   - 等待模型训练完成
-   - 下载生成的数据
+| 方法 | 适用场景 | 主要限制 |
+|---|---|---|
+| CART，默认 | 数值、分类混合的问卷，有跳题或非线性关系 | 按列顺序生成，小叶节点更容易复现训练组合 |
+| Chow–Liu | 类别或短量表中有少数紧密关联的题对 | 每列只依赖一个父节点，高阶约束可能丢失 |
+| 高斯 Copula | 同方向或含反向题的有序数值量表 | 不接受无序分类列，缺失模式与新答案分开抽取 |
+| 逐列独立 | 检查单题分布的对照 | 会破坏题间关系 |
+| CTGAN，可选 | 对照神经网络生成方法 | 需另装 PyTorch，训练时间和内存开销较大 |
 
-## 部署要求
+CART 高级设置支持**均衡抽样**和**联动抽样**。均衡抽样让同一叶节点内每个训练回答被抽取的次数尽量接近。联动抽样将一组指定字段从同一条记录中取出，例如家庭人数和子女数。联动会同时保留错误和稀有组合，请先清理输入数据。
 
-### 环境要求
-- 在 Streamlit Community Cloud 的 Advanced settings 选择 Python 3.12，入口为 `app.py`。Linux x86-64 使用 `requirements.txt` 中固定的 CPU 版 PyTorch。
-- 在 [Prior Labs](https://ux.priorlabs.ai) 接受模型许可后，可从 [官方 Hugging Face 仓库](https://huggingface.co/Prior-Labs/tabpfn_3_5/tree/main) 下载所选版本的权重，保留原文件名，放在 Linux 默认目录 `~/.cache/tabpfn/` 或 `TABPFN_MODEL_CACHE_DIR` 指定的目录。已缓存权重可在本地 CPU 推理。若使用 SDK 自动下载，可将 `TABPFN_TOKEN` 配置为环境变量或 Streamlit 顶层 secret。
-- 后端按文件列顺序生成。首列从经验分布抽取，后续列根据已生成的答案预测并抽样。数值列按分位数分箱，再从选中箱内抽取观察值。分类列保留选项，缺失值可被抽中。
-- CPU 默认取最多 512 行作为模型上下文，每批预测 128 行。基准结果、数据来源和复现命令见 [GSS 问卷合成实验](benchmarks/README.md)。
-  
+前四种方法均可过滤与训练记录完全重合的行。只比较保留字段，缺失视为相同，最多尝试四批。如果组合不足，程序会明确失败。过滤可能改变统计关系，也无法识别所有近似记录。**本工具没有差分隐私保证。**
 
+## 命令行与 Python
 
-## **免责声明：**
+```bash
+python -m neongen 问卷调查数据示例.csv -o synthetic.xlsx \
+  --method cart --rows 100 --seed 42 --balanced --report report.json
+python -m neongen --help
+```
 
-本工具旨在用于生成模拟的问卷数据，以支持研究和开发。**严禁**将本工具用于任何形式的学术造假或不道德行为。使用者对其行为负全部责任。
+已有真实问卷时，可组合使用 `--exclude 编号`、`--categorical 性别 地区`、`--holdout 20`、`--scale 题一 题二 题三 --reverse 题二`、`--joint 当前阶层 预期阶层` 及 `--avoid-matches`。显式传入 `--categorical` 时须列出所有保留的分类列。程序拒绝覆盖已有输出。
 
+```python
+from pathlib import Path
+from neongen.engine import Options, generate_report
+from neongen.tables import read_table
 
+source = Path("问卷调查数据示例.csv")
+data = read_table(source.name, source.read_bytes())
+synthetic, report = generate_report(data, Options(n_samples=100, seed=42))
+print(report["pair_tv"], report["train_match"])
+```
+
+表格导入上限为 8 MiB、50,000 行、128 列、100 万个数据单元格。网页一次最多生成 10,000 行且不超过 25 万个单元格，命令行最多 100,000 行。网页限制同时生成一个任务。预览只显示前 50 行。CSV 对可能被当成公式的文本添加前导单引号，需保留原始文本和前导零时优先下载 XLSX。
+
+## 如何判断有用
+
+**不要只看分布总分。** 在 UCI Adult 上，逐列独立抽样的分布质量均分达到 96.05/100，收入预测 AUC 却只有 0.4839。均衡 CART 对应为 99.58/100 和 0.9096，真实训练集的 AUC 为 0.9272。
+
+工作台用总变差距离（TV）衡量单题和题对的分布误差，0 表示一致，1 表示没有重叠。分类和不超过 10 种有效取值的数值列用原选项计分，较多取值的数值列按训练集五分位点分箱，缺失单列一类。检查连续数值时还可参考 KS 距离。对数值题，报告同时列出可计算的 Spearman 秩相关。量表 α 只反映内部一致性。
+
+NIST SDNist 2.5、TabSyn 的 Adult 评分流程、CGSS 两年问卷、美国 GSS 和人格量表的详细结果见[实验说明](benchmarks/README.md)。也可导出不需要服务的交互式报告。
+
+```bash
+python -m benchmarks.scorecard --output neongen-results.html
+```
+
+## 开发和测试
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+ruff check .
+ruff format --check .
+```
+
+未安装的模型会跳过对应实包测试。测试不需要 API 密钥或模型权重。浏览器端到端验证需要另装 `playwright==1.62.0`、运行 `python -m playwright install chromium`，启动本地工作台后执行 `python tests/browser_smoke.py`。也可用 `--chromium` 指向系统 Chromium。
+
+项目代码遵循 [MIT 许可证](LICENSE)。调查数据、外部评测程序和可选模型分别适用各自的使用条款。

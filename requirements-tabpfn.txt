@@ -1,0 +1,3 @@
+-r requirements.txt
+# Local research only. Model weights have separate license terms.
+tabpfn==10.5.0

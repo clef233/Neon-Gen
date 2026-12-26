@@ -51,3 +51,29 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Local research inputs, model caches and outputs
+*.dta
+*.sav
+*.rar
+*.zip
+*.xls
+*.safetensors
+*.ckpt
+*.pkl
+*.parquet
+*.csv.gz
+data/
+.env
+.env.*
+benchmark-results.json
+.pytest_cache/
+.ruff_cache/
+
+# Audited per-run benchmark statistics only
+!benchmarks/scores/sdnist.csv
+!benchmarks/scores/adult.csv
+!benchmarks/scores/cgss.csv
+!benchmarks/scores/associations.csv
+!benchmarks/scores/gss.csv
+!benchmarks/scores/bfi.csv

@@ -1,10 +1,11 @@
---extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.8.0+cpu ; sys_platform == "linux" and platform_machine == "x86_64"
-tabpfn==10.2.0
-streamlit==1.67.0
+# Local web app, CLI and lightweight methods (Python 3.11 or 3.12)
+fastapi==0.168.5
+uvicorn==0.52.1
+pydantic>=2.11.7,<3
+python-multipart==0.0.32
 pandas==2.2.3
 numpy==2.3.5
-ctgan==0.13.0
-plotly==7.2.0
-openpyxl==3.1.5
+scipy==1.17.0
 scikit-learn==1.8.0
+openpyxl==3.1.5
+defusedxml==0.7.1

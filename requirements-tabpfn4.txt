@@ -1,0 +1,3 @@
+-r requirements.txt
+# Optional hosted API, never used by the default web application.
+tabpfn-client==0.11.6

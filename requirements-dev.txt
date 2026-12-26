@@ -1,0 +1,4 @@
+-r requirements.txt
+httpx2==2.18.2
+pytest>=8,<10
+ruff==0.17.8

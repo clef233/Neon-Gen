@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 380" fill="none">
+ <defs>
+  <g id="node"><circle r="5.8" fill="#e1e3ff" stroke="#7678ec" stroke-width="1.6"/><circle r="2.5" fill="#5559dd"/></g>
+  <g id="leaf"><circle r="4.7" fill="#fafaff" stroke="#9296f7" stroke-width="1.7"/></g>
+  <g id="series"><use href="#node" x="18"/><use href="#node" x="56"/><use href="#node" x="94"/></g>
+ </defs>
+ <g stroke="#9498f0" stroke-width="1.65" stroke-linejoin="round">
+  <path d="M56 11v12M30 34v-7q0-4 4-4h44q4 0 4 4v7M30 35v12M82 35v12M15 61v-9q0-5 5-5h20q5 0 5 5v9M67 61v-9q0-5 5-5h20q5 0 5 5v9"/>
+  <path d="m14 108 32 5 22-22m-22 22 18 23 32-24m-50 1-19 19"/>
+  <path d="M8 208C32 208 42 198 53 189S78 160 104 160" stroke-dasharray="3 3"/>
+  <path d="M14 248h35m14 18h35m-84 18h35"/>
+  <path d="m18 320 38 18-38 18m38-36 38 18-38 18M18 320l38 36 38-36m-76 36 38-36 38 36M18 338h76m-76 0 38 18m0-36 38 18"/>
+ </g>
+ <circle cx="56" cy="11" r="9" fill="#d9dbff"/><circle cx="56" cy="11" r="5.5" fill="#474ced"/>
+ <use href="#node" x="30" y="35"/><use href="#node" x="82" y="35"/>
+ <use href="#leaf" x="15" y="61"/><use href="#leaf" x="45" y="61"/><use href="#leaf" x="67" y="61"/><use href="#leaf" x="97" y="61"/>
+ <use href="#node" x="14" y="108"/><use href="#node" x="46" y="113"/><use href="#leaf" x="68" y="91"/><use href="#node" x="64" y="136"/><use href="#leaf" x="96" y="112"/><use href="#leaf" x="27" y="132"/>
+ <g fill="#7073e9">
+  <circle cx="20" cy="201" r="3"/><circle cx="12" cy="211" r="3"/><circle cx="27" cy="210" r="3"/><circle cx="38" cy="192" r="3"/><circle cx="42" cy="204" r="3"/>
+  <circle cx="54" cy="195" r="3"/><circle cx="57" cy="177" r="3"/><circle cx="64" cy="181" r="3"/><circle cx="84" cy="171" r="3"/><circle cx="74" cy="163" r="3"/><circle cx="97" cy="157" r="3"/>
+ </g>
+ <use href="#leaf" x="14" y="248"/><use href="#node" x="49" y="248"/><use href="#leaf" x="63" y="266"/><use href="#node" x="98" y="266"/><use href="#leaf" x="14" y="284"/><use href="#node" x="49" y="284"/>
+ <use href="#series" y="320"/><use href="#series" y="338"/><use href="#series" y="356"/>
+</svg>

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NeonGen · 数据合成基准评测</title>
+  <link rel="icon" href="static/mark.svg">
+  <link rel="stylesheet" href="static/style.css">
+  <style>
+    .top { justify-content: space-between; }
+    .top > span, .aside, .context, .axis, #caption { color: var(--sub); font-size: 13px; }
+    #studies { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; background: #e8edf7; border-radius: 13px; }
+    #studies button { flex: auto; border-radius: 9px; padding: 10px 12px; color: #4f5f7a; }
+    #studies button[aria-pressed=true] { color: var(--brand); background: white; box-shadow: 0 1px 5px #22325414; }
+    .overview { display: grid; grid-template-columns: 1fr 326px; gap: 20px; align-items: start; margin: 22px 0; }
+    .panel, aside { padding: 24px; }
+    .panel { min-width: 0; }
+    .inputs { display: flex; flex-wrap: wrap; gap: 14px; padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+    .inputs label { flex: 1 1 164px; }
+    .inputs select { margin-top: 8px; height: 40px; text-overflow: ellipsis; }
+    .inputs #sizes { flex: 0 1 142px; }
+    #metric-name { margin-top: 22px; }
+    #caption { margin-top: 8px; line-height: 1.8; }
+    .series, .axis { display: grid; grid-template-columns: minmax(160px, 28%) 1fr 100px; gap: 16px; align-items: center; }
+    .axis { font-size: 12px; margin: 22px 0 7px; }
+    .scale { display: flex; justify-content: space-between; }
+    .axis > span:last-child, .values { text-align: right; }
+    .series { min-height: 53px; font-weight: 550; border-top: 1px solid #edf0f7; font-size: 13px; }
+    .series small { color: var(--sub); font-weight: 450; margin-left: 6px; font-size: 12px; }
+    .range { height: 6px; border-radius: 8px; background: #edf0f8; position: relative; margin: 0 6px; --dot: var(--brand); }
+    .range.real { --dot: #058a81; }
+    .range .segment { position: absolute; height: 100%; background: var(--dot); opacity: .28; border-radius: 8px; }
+    .range .mean { width: 12px; height: 12px; border-radius: 8px; position: absolute; top: 50%; transform: translate(-50%,-50%); background: var(--dot); box-shadow: 0 0 0 2px white; }
+    .values, .axis, .results { font-variant-numeric: tabular-nums; }
+    .values { font-size: 15px; color: #283657; }
+    .values small { display: block; font-weight: 450; font-size: 11px; }
+    .values a { color: var(--brand); }
+    .keys { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 12px; }
+    .keys span { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--sub); }
+    .keys i { width: 10px; height: 10px; border-radius: 100%; display:inline-block; background: var(--brand); }
+    .keys .line { width: 21px; height: 5px; background: #cecffb; border-radius: 2px; }
+    aside { line-height: 1.75; }
+    aside h3 { font-size: 13px; margin: 19px 0 5px; }
+    .context { padding-top: 7px; }
+    aside a { margin-top: 20px; display: inline-block; font-weight: 600; color: var(--brand); }
+    .aside { padding: 13px 15px; background: #f1f3ff; border-radius: 9px; margin-top: 18px; color:#4c5085; }
+    .aside strong { display:block; margin-bottom:4px; }
+    .results { overflow: hidden; }
+    .results h2 { padding: 20px 24px 7px; }
+    .results p { padding: 0 24px 20px; }
+    .results .scroll { max-height: none; }
+    .results th, .results td { text-align: right; padding: 11px 12px; max-width: none; }
+    .results th:first-child, .results td:first-child { position:sticky; left:0; text-align:left; background:#fff; box-shadow: 1px 0 0 var(--line); padding-left:24px; }
+    .results th:first-child { background: #f8f9fd; z-index: 2; }
+    .results .active { background: var(--tint); color: #3c43c6; }
+    .pair-card { padding: 22px 24px 0; margin-bottom: 22px; }
+    .pair-card h2 { flex-wrap: wrap; gap: 6px 14px; }
+    .pair-card h2 span { color: var(--brand); font-size: 14px; }
+    .pair-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 20px; margin-top: 18px; }
+    .pair-grid select { margin-top: 8px; height: 40px; }
+    .pair-grid p { color: var(--sub); font-size: 13px; }
+    .pair-grid strong { display: block; color: var(--ink); margin-top: 7px; font-size: 17px; }
+    .pair-card summary::after { content: "展开 ＋"; color: var(--brand); }
+    .pair-card details[open] summary::after { content: "收起 −"; }
+    .pair-card .scroll { max-height: none; margin-bottom: 18px; }
+    .pair-card td, .pair-card th { text-align: right; }
+    .pair-card td:first-child, .pair-card th:first-child { text-align: left; }
+    .compact-label { display: none; }
+    footer { line-height:1.7; }
+    @media (max-width: 1030px) {
+      .overview { grid-template-columns: 1fr; }
+      #studies button { flex-basis: 30%; }
+      .pair-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    }
+    @media (max-width: 670px) {
+      .top { height: 60px; flex-wrap: nowrap; gap: 10px; }
+      .top > span { text-align: right; font-size: 11px; }
+      .panel, aside { padding: 16px; }
+      .pair-card { padding: 16px 16px 0; }
+      .pair-grid { gap: 12px; }
+      .pair-grid label { grid-column: 1 / -1; }
+      .pair-grid strong { font-size: 14px; }
+      .pair-card th, .pair-card td { padding: 8px 4px; font-size: 12px; }
+      .pair-card th span:first-child { display: none; }
+      .compact-label { display: inline; }
+      .results .context::after { content: " 左右滑动可查看其余指标。"; }
+      .overview { gap: 14px; margin: 15px 0; }
+      #studies button { flex-basis: 45%; font-size:13px; padding: 8px; }
+      .series, .axis { grid-template-columns: 1fr auto; row-gap: 8px; }
+      .series { padding: 11px 0; }
+      .range { grid-column: 1/3; grid-row: 2; height: 5px; }
+      .axis { margin: 16px 0 7px; }
+      .axis .scale { grid-column: 1/3; grid-row: 2; }
+      .values { font-size:14px; }
+      .values small { display:inline; margin-left: 5px; }
+      .inputs #sizes { flex:1 1 98px; }
+      .inputs label { flex: 1 1 135px; }
+      .inputs label:last-child { flex-basis:100%; }
+      .inputs select { font-size:14px; }
+      .results th:first-child, .results td:first-child { padding-left:12px; }
+      .page-heading p { display:block; font-size:13px; line-height:1.6; }
+    }
+    @media print { body { background:white; } .overview { display:block; } .card { box-shadow:none; } .series { break-inside:avoid; } #studies button[aria-pressed=false] { display:none; } .scroll { overflow:visible; } }
+  </style>
+</head>
+<body>
+<header>
+  <div class="wrap top">
+    <div class="brand"><img src="static/mark.svg" alt="">NeonGen</div>
+    <span>基准评测　/　2026.12</span>
+  </div>
+</header>
+<main class="wrap">
+  <div class="page-heading">
+    <div><h1>表格数据合成基准</h1>
+      <p>比较分布、下游任务和原行重合。选择数据集，查看不同随机种子的结果。</p></div>
+  </div>
+  <noscript>请启用 JavaScript 查看交互式结果。逐次评分也可在项目的 benchmarks/scores 目录查看。</noscript>
+  <div id="studies" role="group" aria-label="选择实验"></div>
+  <section class="overview">
+    <div class="card panel">
+      <div class="inputs">
+        <label id="scenarios">评测范围<select id="scenario"></select></label>
+        <label id="sizes">训练行数<select id="size"></select></label>
+        <label>比较指标<select id="metric"></select></label>
+      </div>
+      <div aria-live="polite">
+        <h2 id="metric-name"></h2>
+        <p id="caption"></p>
+        <div class="axis"><span>方法</span><div id="axis" class="scale"></div><span>均值 / 标准差</span></div>
+        <div id="plot"></div>
+      </div>
+      <div class="keys"><span><i></i>均值</span><span><i class="line"></i>最小值至最大值</span>
+        <span id="real-key"><i style="background:#058a81"></i>真实训练集参照</span>
+      </div>
+    </div>
+    <aside class="card">
+      <h2 id="dataset"></h2>
+      <p id="design" class="context"></p>
+      <h3>如何比较</h3>
+      <p id="reading" class="context"></p>
+      <h3>联动字段</h3>
+      <p id="linked" class="context"></p>
+      <div class="aside"><strong>解读限制</strong><span id="limits"></span></div>
+      <a id="origin" target="_blank" rel="noopener noreferrer">查看来源 ↗</a>
+    </aside>
+  </section>
+  <section class="card pair-card" id="pair-card" hidden>
+    <h2>逐次配对比较 <span id="pair-metric"></span></h2>
+    <div class="pair-grid">
+      <label>候选方法<select id="candidate"></select></label>
+      <label>参照方法<select id="baseline"></select></label>
+      <p aria-live="polite">平均差 ± 标准差<strong id="difference"></strong></p>
+      <p aria-live="polite">更优 / 持平 / 较差<strong id="wins"></strong></p>
+    </div>
+    <p class="context" id="pair-note"></p>
+    <details><summary>查看每个种子的得分</summary>
+      <div class="scroll" tabindex="0"><table aria-label="相同种子下的得分与差值" id="seed-scores"></table></div>
+    </details>
+  </section>
+  <section class="card results">
+    <h2>全部指标</h2>
+    <p class="context" id="runs"></p>
+    <div class="scroll" tabindex="0"><table aria-label="方法与平均分" id="scores"></table></div>
+  </section>
+  <footer>只展示汇总评分。原行重合为零也不代表匿名。重复试验的范围反映本次波动，不能当作总体置信区间。</footer>
+</main>
+<script id="scores-data" type="application/json"><!--SCORES--></script>
+<script src="static/benchmarks.js"></script>
+</body>
+</html>
