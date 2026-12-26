@@ -4,7 +4,7 @@
 
 当前工作台由 FastAPI 和本地 HTML、CSS、JavaScript 提供。基础安装可在 CPU 上运行，无需 Streamlit、模型权重、外部 API 或前端构建工具。
 
-[无联动复评与失败记录](benchmarks/AUDIT_RESULTS.md) · [第一轮评测](benchmarks/README.md) · [复现步骤](benchmarks/REPRODUCE.md) · [可选模型](docs/models.md) · [示例 CSV](问卷调查数据示例.csv)
+[题对校准与组合检查](benchmarks/CALIBRATION_RESULTS.md) · [无联动复评](benchmarks/AUDIT_RESULTS.md) · [第一轮评测](benchmarks/README.md) · [复现步骤](benchmarks/REPRODUCE.md) · [可选模型](docs/models.md) · [示例 CSV](问卷调查数据示例.csv)
 
 ![工作台载入项目内置的 9 行演示数据，左侧显示问卷，右侧选择模型和验证方式](docs/workbench.png)
 
@@ -45,6 +45,8 @@ python app.py
 
 CART 高级设置支持**均衡抽样**和**联动抽样**。均衡抽样让同一叶节点内每个训练回答被抽取的次数尽量接近。联动抽样将一组指定字段从同一条记录中取出，例如家庭人数和子女数。联动会同时保留错误和稀有组合，请先清理输入数据。若使用联动，请公开具体字段、选择依据和选择时间。受约束的关系不能用来证明模型能自动学到这些关系。
 
+**题对校准**是默认关闭的 CART 实验选项，与人工联动互斥。它按训练表中的所有列对调整合成表，在同一列内交换取值。可另外勾选「检查常见取值组合」，约束交换时引入的新组合。建议留出验证，同时核对问卷的跳题和逻辑规则。三份新调查的平均题对误差均下降，Adult 收入预测却变差，详见[分项结果](benchmarks/CALIBRATION_RESULTS.md)。
+
 前四种方法均可过滤与训练记录完全重合的行。只比较保留字段，缺失视为相同，最多尝试四批。如果组合不足，程序会明确失败。过滤可能改变统计关系，也无法识别所有近似记录。**本工具没有差分隐私保证。**
 
 ## 命令行与 Python
@@ -52,6 +54,8 @@ CART 高级设置支持**均衡抽样**和**联动抽样**。均衡抽样让同�
 ```bash
 python -m neongen 问卷调查数据示例.csv -o synthetic.xlsx \
   --method cart --rows 100 --seed 42 --balanced --report report.json
+python -m neongen 问卷调查数据示例.csv -o calibrated.csv \
+  --method cart --balanced --calibrate --guard-pairs --holdout 20 --report calibrated.json
 python -m neongen --help
 ```
 
@@ -78,7 +82,7 @@ print(report["pair_tv"], report["train_match"])
 
 第一轮突出展示过人工指定题组的结果，部分设计参考了已看到的分数。现已单列定向实验，评测页默认隐藏这些配置。后续[无联动复评](benchmarks/AUDIT_RESULTS.md)固定生成器，在两份新调查上比较所有题对，并逐题预测。均衡抽样减小了平均题对误差，但也出现个别任务退步和较高的原记录重合率。可按[复现步骤](benchmarks/AUDIT_REPRODUCE.md)换用自己的 CSV 或 XLSX 进行同样的检查。
 
-NIST SDNist 2.5、TabSyn 的 Adult 评分流程、CGSS 两年问卷、美国 GSS 和人格量表的第一轮结果见[实验说明](benchmarks/README.md)。也可导出第一轮的离线交互报告。
+NIST SDNist 2.5、TabSyn 的 Adult 评分流程、CGSS 两年问卷、美国 GSS 和人格量表的第一轮结果见[实验说明](benchmarks/README.md)。以下命令导出第一轮与后续校准实验的离线交互报告。
 
 ```bash
 python -m benchmarks.scorecard --output neongen-results.html

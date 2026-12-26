@@ -114,7 +114,11 @@
                   <p>数值越小，越容易保留局部关系，也越容易重合。</p>
                   <label class="check"><input type="checkbox" id="balanced">叶内均衡抽样</label>
                   <p>尽量均匀使用同一叶节点内的回答，减少比例波动。也可能保留更多稀有答案。</p>
-                  <fieldset class="joint">
+                  <label class="check"><input type="checkbox" id="calibrate" aria-describedby="calibration-info">题对校准（实验）</label>
+                  <p id="calibration-info">在合成表同列内交换答案，调整所有题对的分布。与人工联动互斥，建议同时开启留出验证。</p>
+                  <label class="check" id="guard-label" hidden><input type="checkbox" id="guard-pairs" aria-describedby="guard-info" disabled>检查常见取值组合</label>
+                  <p id="guard-info" hidden>交换时避免引入训练中未见的常见取值组合。可能压低少见组合的比例，也无法排除原有冲突。</p>
+                  <fieldset class="joint" id="joint-group">
                     <legend>联动抽样（可选）</legend>
                     <p>勾选至少两列，从同一条训练记录一起抽取。至少留一列在组外。指定题对的关联会受到人为约束。</p>
                     <div id="joint"></div>
@@ -189,6 +193,7 @@
     <p>在「字段设置」里排除不参与合成的列。城市代码等没有大小顺序的数字应改为分类。计算同一量表的 Cronbach α 时，至少选两道数值题，并标记反向题。</p>
     <h3>选择合成方法</h3>
     <dl id="methods-guide"></dl>
+    <p>题对校准仅用训练数据估计题对分布。它保持这一批合成数据的单列取值和缺失数量，可能改变跳题逻辑、多题关系和稀有组合。校准不会主动删除原有重合，另选整行过滤会改变分布。</p>
     <p>联动适合保留事先已知的规则。研究时请披露联动字段和选择依据，同时报告关闭联动的结果。组内题对的高相似度不能证明模型自行发现了关系。</p>
     <p>本页仅调用当前服务上的本地方法。可另装 CTGAN。TabPFN 3.5 本地实验和 TabPFN-4 托管接口请使用命令行。后者需显式授权发送数据，并可能产生费用。</p>
     <h3>如何读报告</h3>

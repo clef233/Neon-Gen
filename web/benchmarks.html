@@ -99,7 +99,8 @@
       .values small { display:inline; margin-left: 5px; }
       .inputs #sizes { flex:1 1 98px; }
       .inputs label { flex: 1 1 135px; }
-      .inputs label:last-child { flex-basis:100%; }
+      .inputs #scenarios { flex-basis:100%; }
+      .inputs label:last-child { flex:2 1 135px; }
       .inputs select { font-size:14px; }
       .results th:first-child, .results td:first-child { padding-left:12px; }
       .page-heading p { display:block; font-size:13px; line-height:1.6; }
@@ -132,6 +133,11 @@
         <label><input type="checkbox" id="with-linked">同时显示人工指定联动字段的定向实验</label>
         <p id="linked-note" hidden>定向实验会从同一条训练记录抽取指定题组。相应题对的高保真度可能直接来自这条规则，不能据此推断模型会自动保留其他关系。</p>
       </div>
+      <div class="linked-controls" id="filter-controls" hidden>
+        <label><input type="checkbox" id="filtered-only">仅比较开启整行过滤的两种方法</label>
+        <p id="filter-note" class="context" aria-live="polite"></p>
+      </div>
+      <p id="natural" class="context" hidden></p>
       <div aria-live="polite">
         <h2 id="metric-name"></h2>
         <p id="caption"></p>

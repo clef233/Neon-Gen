@@ -84,3 +84,9 @@ benchmark-results.json
 !benchmarks/audit/crc.csv
 !benchmarks/audit/adult_filtered.csv
 !benchmarks/audit/adult_overlap.csv
+!benchmarks/calibrated/surveys.csv
+!benchmarks/calibrated/tasks.csv
+!benchmarks/calibrated/acs.csv
+!benchmarks/calibrated/adult.csv
+!benchmarks/calibrated/support.csv
+!benchmarks/calibrated/support_tasks.csv

@@ -143,7 +143,7 @@ python -m benchmarks.scorecard --output "$WORK/neongen-results.html"
 
 `--collect` 校验列名、有限值与重复运行，省略计时字段。可以按批次拆分独立命令，再将同一实验的文件一起汇总。比较时按数据集、年度、训练量、方法和种子对齐，忽略文件行序。记录保留约九位有效数字，软件版本、BLAS 与硬件差异可能影响数值。
 
-最后一行默认从项目的 `benchmarks/scores` 读取六组归档评分，生成无外部资源依赖的 HTML。若要查看自己的复现实验，请在单独目录中以 `sdnist.csv`、`adult.csv`、`cgss.csv`、`associations.csv`、`gss.csv`、`bfi.csv` 命名相应汇总表，可以只提供其中一组。各组须遵循这里的变量和留出协议，同一范围及样本量下的各方法须使用相同种子。以只复算 GSS 为例，汇总时可以省略未跑的可选模型。
+最后一行默认读取六组首轮归档评分、无联动补充评分和[校准实验](CALIBRATION_REPRODUCE.md)，生成无外部资源依赖的 HTML。若只查看首轮，可添加 `--directory ./first-run` 并把 `benchmarks/scores` 中六个 CSV 复制到这个新目录。若要查看自己的复现实验，请在单独目录中以 `sdnist.csv`、`adult.csv`、`cgss.csv`、`associations.csv`、`gss.csv`、`bfi.csv` 命名相应汇总表，可以只提供其中一组。各组须遵循这里的变量和留出协议，同一范围及样本量下的各方法须使用相同种子。以只复算 GSS 为例，汇总时可以省略未跑的可选模型。
 
 ```bash
 mkdir "$WORK/rerun"

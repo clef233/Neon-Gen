@@ -11,6 +11,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 WEB = HERE.parent / "web"
 SCORES = HERE / "scores"
+CALIBRATED = HERE / "calibrated"
+SUPPLEMENTS = {
+    "sdnist": [HERE / "audit/acs_filtered.csv", CALIBRATED / "acs.csv"],
+    "adult": [HERE / "audit/adult_filtered.csv", CALIBRATED / "adult.csv"],
+}
 SURVEY = "dataset,n,seed,method,marginal_tv,pair_tv,missing_gap,train_match,nearest_train,"
 EXTERNAL = "dataset,method,seed,rows,train_match,"
 SCHEMAS = {
@@ -93,15 +98,82 @@ def _check_design(name, rows):
             raise ValueError(f"Unpaired seeds in {name} {label}")
 
 
+def _calibration_runs(path, *, support=False):
+    """Read summary fields only. Preserve failures for explicit pairing in the UI."""
+    from .calibration import KEY, METHODS, SOURCES, SUPPORT_METHODS, SUPPORT_SOURCES
+
+    metrics = {
+        "train_tv",
+        "holdout_tv",
+        "triple_tv",
+        "train_match",
+        "natural_match",
+        "nearest_train",
+        "natural_nearest",
+        "brier",
+    }
+    methods = SUPPORT_METHODS if support else METHODS
+    surveys = set(SUPPORT_SOURCES) if support else {*SOURCES, "custom"}
+    if support:
+        metrics.update({"unseen_common", "reference_gap"})
+    expected = set(KEY) | metrics | {"status", "tasks"}
+    results, seen = [], set()
+    for row in _read(path):
+        if set(row) != expected or row["method"] not in methods:
+            raise ValueError("Unexpected calibration summary")
+        if row["study"] not in surveys or row["order"] not in {"original", "permuted"}:
+            raise ValueError("Unexpected calibration scope")
+        label = row["study"] + "-" + row["order"]
+        seed = int(row["split_seed"])
+        key = (label, row["method"], seed)
+        if key in seen or not 1001 <= seed <= 1010 or int(row["generation_seed"]) != seed + 1000:
+            raise ValueError(f"Invalid split {key}")
+        seen.add(key)
+        entry = {
+            "dataset": label,
+            "method": row["method"],
+            "seed": seed,
+            "n": 512,
+            "status": row["status"],
+        }
+        if row["status"] == "filter_exhausted":
+            if not row["method"].endswith("-filtered") or any(row[k] for k in metrics | {"tasks"}):
+                raise ValueError(f"Invalid failure record {key}")
+        elif row["status"] == "ok":
+            for k in sorted(metrics):
+                if row[k] == "" and k in {"brier", "triple_tv"}:
+                    continue
+                value = float(row[k])
+                if not 0 <= value <= 1:
+                    raise ValueError(f"Invalid {k} in {path.name}")
+                entry[k] = value
+        else:
+            raise ValueError(f"Unknown run status {key}")
+        results.append(entry)
+    studies = {r["dataset"].rsplit("-", 1)[0] for r in results}
+    if not studies or len(results) != len(studies) * 2 * len(methods) * 10:
+        raise ValueError("Incomplete calibration study")
+    return results
+
+
 def render(*, offline=False, directory=SCORES):
-    # Only the six named summaries are eligible. Never look for arbitrary input tables.
+    # Read only explicitly named, schema-checked summaries. Never scan user input folders.
     results = {}
     for name in SCHEMAS:
         source = directory / f"{name}.csv"
         if directory != SCORES and not source.exists():
             continue
-        results[name] = collect(name, [source])
+        paths = [source]
+        if directory == SCORES:
+            paths.extend(SUPPLEMENTS.get(name, []))
+        results[name] = collect(name, paths)
         _check_design(name, results[name])
+    study = CALIBRATED / "surveys.csv" if directory == SCORES else directory / "calibration.csv"
+    if directory == SCORES or study.exists():
+        results["calibration"] = _calibration_runs(study)
+    support = (CALIBRATED if directory == SCORES else directory) / "support.csv"
+    if directory == SCORES or support.exists():
+        results.setdefault("calibration", []).extend(_calibration_runs(support, support=True))
     if not results:
         raise ValueError("未找到命名匹配的评测统计表")
     payload = json.dumps(results, ensure_ascii=False, allow_nan=False, separators=(",", ":"))

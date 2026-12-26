@@ -57,6 +57,12 @@ function relationships(r, reference) {
     note.append(el("p", "人工联动字段　" + r.settings.joint.join("、")));
     note.append(el("p", "标为“同条抽取”的题对来自同一条训练记录。请同时检查关闭联动的结果，不能据此判断模型是否自行学到该关系。"));
   }
+  if (r.settings.calibrate) {
+    note.append(el("p", "所有题对都参与了校准。训练表上的误差可能因此变小，效果请用独立的留出数据判断。"));
+    if (r.settings.guard_pairs) {
+      note.append(el("p", "交换时检查了常见取值组合。少见组合仍可能出现，请另行核查问卷规则。"));
+    }
+  }
   if (r.spearman_pairs) {
     note.append(el("p", "秩相关平均绝对误差  " + decimal(r.spearman_mae) +
       "（" + number(r.spearman_pairs) + " 个可比较题对）"));
@@ -95,6 +101,8 @@ export function renderReport(data, methodLabel) {
   const count = number(r.synthetic_rows);
   const tags = [];
   if (settings.balanced) tags.push("均衡");
+  if (settings.calibrate) tags.push("题对校准");
+  if (settings.guard_pairs) tags.push("组合检查");
   if (settings.joint.length) tags.push("人工联动");
   if (settings.avoid_matches) tags.push("整行过滤");
   $("run-summary").textContent = methodLabel + (tags.length ? "（" + tags.join("、") + "）" : "") +
@@ -119,7 +127,9 @@ export function renderReport(data, methodLabel) {
     number(r.unique_matched_rows) + " 条在合成表中再次出现。仅对参与合成的字段进行比较。", "hint"));
   $("chart-tab").click();
   const prefix = "neongen-synthetic-" + settings.method + (settings.balanced ? "-balanced" : "") +
-    (settings.joint.length ? "-joint" : "") + (settings.avoid_matches ? "-filtered" : "") + "-" + settings.seed;
+    (settings.calibrate ? "-calibrated" : "") + (settings.guard_pairs ? "-guarded" : "") +
+    (settings.joint.length ? "-joint" : "") +
+    (settings.avoid_matches ? "-filtered" : "") + "-" + settings.seed;
   $("json").onclick = () => download(new Blob([JSON.stringify(r, null, 2)], {type: "application/json"}), prefix + ".json");
   for (const ext of ["xlsx", "csv"]) {
     $(ext).onclick = () => {

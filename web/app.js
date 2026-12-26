@@ -163,6 +163,8 @@ function readSettings() {
   };
   if (method === "cart") {
     settings.balanced = $("balanced").checked;
+    settings.calibrate = $("calibrate").checked;
+    settings.guard_pairs = settings.calibrate && $("guard-pairs").checked;
     if ($("leaf").value) settings.min_leaf = $("leaf").valueAsNumber;
     settings.joint = names(c => c.linked.checked && c.type !== "exclude");
   }
@@ -179,9 +181,15 @@ function validate() {
   const held = Math.round(state.data.rows * s.holdout / 100);
   const max = Math.min(state.config.max_rows, Math.floor(state.config.max_cells / (active.length || 1)));
   $("rows").max = max;
+  $("calibrate").disabled = s.method !== "cart" || Boolean(s.joint?.length);
+  $("joint-group").disabled = Boolean(s.calibrate);
+  $("guard-pairs").disabled = $("guard-label").hidden = $("guard-info").hidden = !s.calibrate;
+  if (!s.calibrate && s.method === "cart") $("guard-pairs").checked = false;
   let issue = "";
   if (!active.length) issue = "请在字段设置中保留至少一列。";
   else if (s.holdout && held < 2) issue = "留出验证至少需要 8 行数据。";
+  else if (s.calibrate && (s.n_samples < 2 || active.filter(c => c.unique + (c.missing > 0) > 1).length < 2))
+    issue = "题对校准至少需要生成两行数据并保留两列有变化的回答。";
   else if (s.avoid_matches && active.filter(c => c.unique + (c.missing > 0) > 1).length < 2)
     issue = "过滤整行重合至少需要两列有变化的回答。";
   else if (s.joint?.length === 1) issue = "联动抽样需勾选至少两列，或清空联动选择。";
@@ -203,6 +211,7 @@ function validate() {
   if (s.method === "ctgan") hints.push("CTGAN 训练可能需要数分钟，请保持页面打开。");
   if (s.joint?.length) hints.push(s.joint.length + " 个字段将按原有组合联动抽样。");
   if (s.balanced) hints.push("已启用均衡抽样，请检查稀有答案。");
+  if (s.calibrate) hints.push("已启用题对校准，请复核多题关系与跳题逻辑。");
   if (s.avoid_matches) hints.push("过滤可能改变分布，不能保证匿名。");
   if (s.holdout) hints.push(number(state.data.rows - held) + " 行训练，" + number(held) + " 行仅用于评测。");
   $("notice").hidden = !hints.length;
