@@ -43,21 +43,26 @@ python -m neongen 问卷调查数据示例.csv -o local-pfn.csv \
   --method tabpfn-v3.5-fast --context-rows 512 --rows 100
 ```
 
-可替换为 `tabpfn-v2` 或 `tabpfn-v3.5`。默认 CPU 上下文 512 行、每批 128 行。v2 入口最多 1,000 行。其余版本在本项目中限制为 5,000 行。
+可替换为 `tabpfn-v2` 或 `tabpfn-v3.5`。默认 CPU 上下文 512 行、每批 128 行。两种 3.5 版本可指定 `--query-rows` 为 1 至 512。更大的查询批量可减少同一上下文的重复计算，也可能增加内存占用。v2 入口最多 1,000 行。其余版本在本项目中限制为 5,000 行。
 
 权重须另行准备。使用前请核对 [Prior Labs 官方仓库与许可](https://huggingface.co/Prior-Labs/tabpfn_3_5)，由使用者决定是否接受。3.5 的非商业条款限制生产和托管用途。本项目只提供本地研究入口。可将已获授权的权重按原文件名放在 `TABPFN_MODEL_CACHE_DIR`。缺少权重时 SDK 可能发起网络请求，离线运算前请先准备缓存并检查 SDK 遥测设置。
 
 **Built with PriorLabs-TabPFN**。本轮[配对实验](../benchmarks/research/PFN_PLAN.md)重新取得并校验 3.5 标准与 Fast 的本地分类权重。两者用相同的 512 行上下文与 512 行查询批量。v2 只用于小型人造表的接口检查，不计入本轮成绩。较早的[历史实验记录](https://github.com/clef233/Neon-Gen/blob/c54c5a359c21a85243a9890d0de26817328f64bd/benchmarks/README.md)另存。
 
-如果已按许可在本机准备好这两个文件，可先核对版本。下例为 Bash。
+如果已按许可在本机准备好分类权重，可先核对版本。`python -m neongen.weights` 默认检查 3.5 标准版，用 `--method tabpfn-v3.5-fast` 可单独检查 Fast。这个命令只读对应文件，使用 Python 标准库校验 SHA-256，不会导入模型 SDK。下例为 Bash。
 
 ```bash
 export TABPFN_MODEL_CACHE_DIR=/path/to/local/weights
 export TABPFN_DISABLE_TELEMETRY=1 TABPFN_NO_BROWSER=1 HF_HUB_OFFLINE=1
-python -c 'import os, pathlib; from benchmarks.research.pfn_worker import MODELS, verified; print([verified(pathlib.Path(os.environ["TABPFN_MODEL_CACHE_DIR"]), key).name for key in MODELS])'
+python -m neongen.weights "$TABPFN_MODEL_CACHE_DIR"
+python -m neongen 问卷调查数据示例.csv -o checked-pfn.csv \
+  --method tabpfn-v3.5 --local-weights "$TABPFN_MODEL_CACHE_DIR" \
+  --context-rows 512 --query-rows 512 --rows 100 --report checked-pfn.json
 ```
 
-专用评测程序还在独立进程限制网络访问。一般命令行的环境开关无法代替系统级断网。
+指定 `--local-weights` 后，生成器会在导入 SDK 之前核对所选文件。缺少权重或校验失败时停止，不自动下载其他版本。校验成功后显式使用该文件，报告仅列出权重文件名和摘要，省略本地路径。常数表或只有一列时可能无需调用模型，校验结果本身不能证明发生过推理。该选项和 `--allow-remote` 互斥。专用评测程序还在独立进程限制网络访问。一般命令行的环境开关无法代替系统级断网。
+
+实际离线检查使用 96 行三列的低基数人造表，清空测试用的默认缓存，在 Python 审计钩子中拒绝连接、域名查询和数据报发送。标准版和 Fast 各生成 32 行，只打开指定版本的权重，未观察到以上网络事件。其中分别有 31 行和 30 行匹配训练表。这种小表容易自然重合，只用于检查本地推理入口，不能据此比较模型优劣或判定样本泄露。
 
 ### 可选 TabPFN-4 托管接口
 

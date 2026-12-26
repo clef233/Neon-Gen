@@ -11,11 +11,25 @@ from neongen.schema import bin_numbers
 
 class TabPFNGenerator(DataGenerator):
     def __init__(
-        self, version="v3.5-fast", seed=42, context_rows=512, batch_rows=None, *, allow_remote=False
+        self,
+        version="v3.5-fast",
+        seed=42,
+        context_rows=512,
+        batch_rows=None,
+        *,
+        allow_remote=False,
+        local_weights=None,
     ):
         super().__init__()
         if version not in {"v2", "v3.5", "v3.5-fast", "v4"}:
             raise ValueError("不支持的 TabPFN 版本")
+        self.local_path = None
+        if local_weights is not None:
+            from neongen.weights import verified
+
+            if allow_remote:
+                raise ValueError("本地权重校验不能与 --allow-remote 同时使用")
+            self.local_path = verified(local_weights, "tabpfn-" + version)
         if version == "v4":
             if not allow_remote:
                 raise ValueError(
@@ -59,6 +73,10 @@ class TabPFNGenerator(DataGenerator):
             return TabPFNClassifier.create_default_for_version("v4", **settings)
 
         os.environ.setdefault("TABPFN_NO_BROWSER", "1")
+        os.environ.setdefault("TABPFN_DISABLE_TELEMETRY", "1")
+        if self.local_path is not None:
+            # No SDK version selection or searching of other cached models.
+            settings["model_path"] = self.local_path
         try:
             from tabpfn import TabPFNClassifier
             from tabpfn.constants import ModelVersion

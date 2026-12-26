@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from . import sampling
 from .evaluation import cronbach_alpha, evaluate, row_matches
 from .schema import categoricals, data_warnings, validate
+from .weights import MODELS as WEIGHTS
 
 Method = Literal[
     "cart",
@@ -46,6 +47,8 @@ class Options(BaseModel):
     batch_size: int = Field(default=100, ge=2, le=2048)
     pac: int = Field(default=10, ge=1, le=32)
     context_rows: int = Field(default=512, ge=2, le=5000)
+    local_weights: str | None = Field(default=None, exclude=True, repr=False)
+    query_rows: int | None = Field(default=None, ge=1, le=512)
 
     @model_validator(mode="after")
     def validate_model(self):
@@ -69,6 +72,11 @@ class Options(BaseModel):
             raise ValueError("批次大小必须为偶数，且能被 PAC 整除")
         if self.method == "tabpfn-v2" and self.context_rows > 1000:
             raise ValueError("TabPFN v2 的 CPU 上下文最多 1,000 行")
+        if self.local_weights is not None or self.query_rows is not None:
+            if self.method not in WEIGHTS:
+                raise ValueError("权重目录和查询批量仅用于本地 TabPFN 3.5 标准版和 Fast")
+            if self.local_weights is not None and not self.local_weights.strip():
+                raise ValueError("请提供本地权重目录")
         return self
 
 
@@ -145,6 +153,8 @@ def _sample(train, cats, opts, allow_remote):
             version=opts.method.removeprefix("tabpfn-"),
             seed=seed,
             context_rows=opts.context_rows,
+            batch_rows=opts.query_rows,
+            local_weights=opts.local_weights,
             allow_remote=allow_remote,
         )
         model.train(model.prepare_data(train, cats))
@@ -226,6 +236,9 @@ def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False)
         }
     report["settings"] = options.model_dump(exclude={"exclude"})
     report["settings"]["categorical"] = cats
+    if options.local_weights is not None:
+        filename, digest = WEIGHTS[options.method]
+        report["verified_weights"] = {"file": filename, "sha256": digest}
     report["warnings"] = data_warnings(train, cats)
     singletons = []
     for c in train:

@@ -37,7 +37,7 @@ def test_only_verified_local_weights(tmp_path):
         with pytest.raises(FileNotFoundError):
             pfn_worker.verified(tmp_path, name)
         (tmp_path / filename).write_bytes(b"unverified")
-        with pytest.raises(ValueError, match="version"):
+        with pytest.raises(ValueError, match="SHA-256"):
             pfn_worker.verified(tmp_path, name)
     with pytest.raises(ValueError):
         pfn.names("tabpfn-v4")

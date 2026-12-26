@@ -1,6 +1,5 @@
 """Local research only. No hosted fallback. See PFN_PLAN.md and the model license."""
 
-import hashlib
 import os
 import sys
 import time
@@ -8,29 +7,10 @@ from pathlib import Path
 
 from neongen.adaptive import signal_target
 from neongen.calibration import calibrate_pairs
+from neongen.weights import MODELS, verified
 from tabpfn_generator import TabPFNGenerator
 
 from .worker import _audit, serve
-
-MODELS = {
-    "tabpfn-v3.5": (
-        "tabpfn-v3.5-20260909.safetensors",
-        "ece4d67eadfea42eb0e610df5189bea60cb7f31073d81e9c7a019b76eacf0be3",
-    ),
-    "tabpfn-v3.5-fast": (
-        "tabpfn-v3.5-fast-20260909.safetensors",
-        "14e0b81285bca7a6d1ef121169f27f651f76dff49cad6c0b8779d5c836018550",
-    ),
-}
-
-
-def verified(cache, name):
-    filename, expected = MODELS[name]
-    path = cache / filename
-    with path.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
-            raise ValueError("Unexpected model version")
-    return path
 
 
 def offline(event, args):

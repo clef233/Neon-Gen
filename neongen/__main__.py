@@ -51,11 +51,20 @@ def main(argv=None):
     parser.add_argument("--pac", type=int, default=10)
     parser.add_argument("--context-rows", type=int, default=512, help="TabPFN 上下文行数")
     parser.add_argument(
+        "--local-weights",
+        help="校验并指定本地 TabPFN 3.5 或 Fast 分类权重目录，不从其他位置补齐",
+    )
+    parser.add_argument(
+        "--query-rows", type=int, help="本地 TabPFN 3.5 每批查询行数，1–512，默认 128"
+    )
+    parser.add_argument(
         "--allow-remote",
         action="store_true",
         help="授权 TabPFN-4 将编码数据发送至 Prior Labs，可能产生费用",
     )
     args = parser.parse_args(argv)
+    if args.local_weights is not None and args.allow_remote:
+        parser.error("--local-weights 不可与 --allow-remote 同用")
     if args.estimate_only and (args.method != "tabpfn-v4" or not args.allow_remote or args.report):
         parser.error("--estimate-only 需要 --method tabpfn-v4 --allow-remote，不能输出报告")
     extension = args.output.suffix.lower() if args.output else None
@@ -81,6 +90,8 @@ def main(argv=None):
             min_leaf=args.min_leaf,
             pac=args.pac,
             context_rows=args.context_rows,
+            local_weights=args.local_weights,
+            query_rows=args.query_rows,
             joint=args.joint,
             balanced=args.balanced,
             calibrate=args.calibrate,
