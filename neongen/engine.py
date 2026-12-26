@@ -10,7 +10,7 @@ from . import sampling
 from .evaluation import cronbach_alpha, evaluate, holdout_checks, row_matches
 from .groups import group_labels
 from .response import compare_answers, pattern_overlap
-from .schema import categoricals, data_warnings, validate
+from .schema import categoricals, data_warnings, is_numeric, validate
 from .weights import MODELS as WEIGHTS
 
 Method = Literal[
@@ -300,11 +300,25 @@ def read_input(filename, content, options):
     return data
 
 
+def _training_storage(train):
+    """A held-out fraction or blank must not decide between 1, 1.0 and nullable 1."""
+    for name, values in train.items():
+        if not is_numeric(values):
+            continue
+        observed = values.dropna()
+        if observed.empty:
+            train[name] = np.nan
+        elif observed.min() > -(2**53) and observed.max() < 2**53 and observed.mod(1).eq(0).all():
+            # Same exact-integer rule as file import, now on the fitting rows.
+            train[name] = values.astype("Int64" if values.hasnans else "int64")
+
+
 def _prepare(data, options):
     if not options.holdout:
         return (*select_columns(data, options), None, {})
     fitting, testing, stats = _holdout_positions(data, options)
     train, cats = select_columns(data.iloc[fitting], options)
+    _training_storage(train)
     held = data.iloc[testing].drop(columns=options.omitted)
     for name in options.as_text:
         held[name] = held[name].astype("string")

@@ -73,6 +73,53 @@ def test_exclusions_and_compatible_numeric_or_text_changes_are_safe():
     assert generated.item.max() <= 4
 
 
+@pytest.mark.parametrize("suffix", [".csv", ".xlsx"])
+@pytest.mark.parametrize("group", [None, "key"])
+@pytest.mark.parametrize("train_blank", [False, True])
+def test_holdout_only_fraction_or_blank_cannot_change_csv_bytes(suffix, group, train_blank):
+    frame = sample()
+    opts = Options(holdout=20, holdout_group=group, seed=47, n_samples=64, balanced=True)
+    fitting, held, _ = _holdout_positions(frame, opts)
+    frame["item"] = frame.item.astype(float)
+    if train_blank:
+        frame.loc[fitting[0], "item"] = np.nan
+    # Fractional observations actually present in training must not be rounded.
+    frame["fraction"] = (frame.index % 3) + 0.125
+
+    def run(data):
+        parsed = read_input("sample" + suffix, content(data, suffix), opts)
+        return generate_report(parsed, opts)
+
+    base, before = run(frame)
+    assert str(base.item.dtype) == ("Int64" if train_blank else "int64")
+    assert base.fraction.mod(1).eq(0.125).all()
+    for value in (9.5, np.nan):
+        changed = frame.copy()
+        changed.loc[held, "item"] = value
+        output, after = run(changed)
+        pd.testing.assert_frame_equal(output, base, check_exact=True)
+        assert content(output, ".csv") == content(base, ".csv")
+        assert after["pair_tv"] != before["pair_tv"]
+
+
+@pytest.mark.parametrize("method", ["cart", "independent", "chow-liu", "copula", "tree-adaptive"])
+def test_each_light_backend_receives_the_same_train_only_numeric_types(method):
+    from neongen.engine import _prepare
+
+    data = sample()
+    opts = Options(method=method, holdout=20, n_samples=48)
+    fit, held, _ = _holdout_positions(data, opts)
+    data["item"] = data.item.astype(float)
+    data.loc[fit[1], "item"] = np.nan
+    changed = data.copy()
+    changed.loc[held, "item"] = 12.25
+    frames = [read_input("demo.csv", content(d, ".csv"), opts) for d in (data, changed)]
+    train, other = [_prepare(d, opts)[0] for d in frames]
+    pd.testing.assert_frame_equal(train, other, check_exact=True)
+    first, second = [generate_report(d, opts)[0] for d in frames]
+    assert content(first, ".csv") == content(second, ".csv")
+
+
 def test_no_unintentional_remote_request_on_conflict(monkeypatch, tmp_path, capsys):
     source = tmp_path / "check.csv"
     data = sample()

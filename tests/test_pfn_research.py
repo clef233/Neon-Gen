@@ -1,6 +1,7 @@
 """Exercise the local model boundary. Only an opt-in test reads actual checkpoints."""
 
 import io
+import json
 import os
 import subprocess
 import sys
@@ -110,3 +111,88 @@ def test_real_checkpoint_ignores_changed_holdout(model):
     assert max(before) < min(after) and min(after) == pytest.approx(1)
     for key in original:
         pd.testing.assert_frame_equal(original[key], repeated[key], check_exact=True)
+
+
+@pytest.mark.optional
+@pytest.mark.parametrize("model", pfn_worker.MODELS)
+def test_real_checkpoint_cli_export_ignores_holdout_fractions(model, tmp_path):
+    """Exercise file parsing and export as well as actual local model inference."""
+    from neongen.engine import Options, _holdout_positions
+
+    root = os.environ.get("NEONGEN_TEST_WEIGHTS")
+    if not root:
+        pytest.skip("Requires opt-in access to verified non-commercial TabPFN 3.5 weights")
+    cache = Path(root).resolve()
+    pfn_worker.verified(cache, model)
+    data = pd.DataFrame(np.random.default_rng(117).integers(1, 5, (80, 3)), columns=list("abc"))
+    _, held, _ = _holdout_positions(data, Options(seed=47, holdout=25))
+    changed = data.astype(object)
+    changed.iloc[held] = 9.25
+    inputs = [frame.to_csv(index=False).encode("utf-8") for frame in (data, changed)]
+    # Casting an entire input to float can change even untouched CSV text (1 -> 1.0).
+    lines = zip(*(raw.splitlines() for raw in inputs), strict=True)
+    assert {line - 1 for line, (a, b) in enumerate(lines) if a != b} == set(held)
+    env = {
+        k: os.environ[k]
+        for k in ("PATH", "SYSTEMROOT", "WINDIR", "LD_LIBRARY_PATH")
+        if k in os.environ
+    }
+    env.update(
+        HOME=str(tmp_path),
+        TABPFN_MODEL_CACHE_DIR=str(tmp_path / "empty"),
+        TABPFN_DISABLE_TELEMETRY="1",
+        TABPFN_NO_BROWSER="1",
+        HF_HUB_OFFLINE="1",
+        DO_NOT_TRACK="1",
+        OMP_NUM_THREADS="1",
+        OPENBLAS_NUM_THREADS="1",
+        MKL_NUM_THREADS="1",
+    )
+    entry = (
+        "import sys; from benchmarks.research.pfn_worker import offline; "
+        "sys.addaudithook(offline); from neongen.__main__ import main; main()"
+    )
+    files, scores = [], []
+    for index, raw in enumerate(inputs):
+        source = tmp_path / f"input{index}.csv"
+        output = tmp_path / f"output{index}.csv"
+        summary = tmp_path / f"summary{index}.json"
+        source.write_bytes(raw)
+        subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                entry,
+                str(source),
+                "-o",
+                str(output),
+                "--summary",
+                str(summary),
+                "--seed",
+                "47",
+                "--holdout",
+                "25",
+                "--rows",
+                "32",
+                "--method",
+                model,
+                "--local-weights",
+                str(cache),
+                "--categorical",
+                "a",
+                "b",
+                "c",
+            ],
+            cwd=Path(__file__).resolve().parents[1],
+            env=env,
+            check=True,
+        )
+        report = json.loads(summary.read_text(encoding="utf-8"))
+        assert report["train_rows"] == 60 and report["reference_rows"] == 20
+        activity = report["tabpfn_activity"]
+        assert activity["fit_calls"] == activity["prediction_batches"] == 2
+        files.append(output.read_bytes())
+        scores.append(report["pair_tv"])
+    assert files[0] == files[1]
+    assert scores[0] < scores[1] == pytest.approx(1)
