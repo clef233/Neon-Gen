@@ -1,12 +1,14 @@
 """Stateless local web workbench. Start with python app.py."""
 
 import argparse
+import gzip
 import logging
+import re
 from base64 import b64encode
 from functools import lru_cache
 from importlib.util import find_spec
 from pathlib import Path
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
@@ -34,6 +36,7 @@ if find_spec("ctgan"):
 # CTGAN changes process-global RNG state during training. Bound concurrent work
 # and keep health checks responsive while a generation is running.
 generation_slot = BoundedSemaphore(1)
+scorecard_lock = Lock()
 app = FastAPI(title="Neon-Gen", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 
@@ -62,14 +65,40 @@ def home():
     return FileResponse(WEB / "index.html")
 
 
-@app.get("/benchmarks", response_class=HTMLResponse)
 @lru_cache(maxsize=1)
-def benchmarks():
-    return render_scorecard()
+def _scorecard_bytes():
+    """Cache only the public archive. Never retain a request or uploaded table."""
+    page = render_scorecard().encode("utf-8")
+    return page, gzip.compress(page, compresslevel=5, mtime=0)
+
+
+def _accepts_gzip(header):
+    for item in header.lower().split(","):
+        name, sep, weight = item.strip().partition(";")
+        if name.strip() != "gzip":
+            continue
+        if not sep:
+            return True
+        match = re.fullmatch(r"q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)", weight.strip())
+        if match and float(match[1]) > 0:
+            return True
+    return False
+
+
+@app.get("/benchmarks", response_class=HTMLResponse)
+def benchmarks(request: Request):
+    # lru_cache alone can execute several cold renders concurrently.
+    with scorecard_lock:
+        plain, compressed = _scorecard_bytes()
+    headers = {"Vary": "Accept-Encoding"}
+    if _accepts_gzip(",".join(request.headers.getlist("accept-encoding"))):
+        headers["Content-Encoding"] = "gzip"
+        return HTMLResponse(compressed, headers=headers)
+    return HTMLResponse(plain, headers=headers)
 
 
 @app.get("/healthz")
-def health():
+async def health():
     return {"status": "ok"}
 
 

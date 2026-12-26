@@ -1,7 +1,9 @@
 import base64
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from threading import Barrier, Event
 from zipfile import ZipFile
 
 import pandas as pd
@@ -312,9 +314,74 @@ def test_review_numeric_ids_and_exclusion_before_sampling(client):
 
 def test_scorecard_route_is_static_across_uploads(client):
     endpoint = "/benchmarks"
-    response = client.get(endpoint)
+    response = client.get(endpoint, headers={"Accept-Encoding": "br, gzip"})
     assert response.status_code == 200
+    assert response.headers["content-encoding"] == "gzip"
+    assert response.headers["vary"] == "Accept-Encoding"
+    assert response.headers["cache-control"] == "no-store"
+    assert int(response.headers["content-length"]) < len(response.content)
     assert "scores-data" in response.text and '"kmarginal":' in response.text
     assert "唯一保密标记" not in response.text
-    assert post(client, content="字段\n唯一保密标记\n样本二".encode()).status_code == 200
-    assert client.get(endpoint).content == response.content
+    generated = post(client, content="字段\n唯一保密标记\n样本二".encode())
+    assert generated.status_code == 200
+    assert "content-encoding" not in generated.headers
+    assert generated.headers["cache-control"] == "no-store"
+    for enc in ("identity", "gzip;q=0, br", "gzip;q=0.000, *", "xgzip", ""):
+        identity = client.get(endpoint, headers={"Accept-Encoding": enc})
+        assert "content-encoding" not in identity.headers
+        assert identity.headers["vary"] == "Accept-Encoding"
+        assert identity.content == response.content
+
+
+def test_concurrent_scorecard_requests_render_once_and_allow_health_checks(client, monkeypatch):
+    ready, release = Event(), Event()
+    barrier = Barrier(3, timeout=15)
+    calls = []
+    expected = "公开的汇总结果" * 512
+
+    def render():
+        calls.append(1)
+        ready.set()
+        assert release.wait(timeout=15)
+        return expected
+
+    def read(enc):
+        barrier.wait()
+        return client.get("/benchmarks", headers={"Accept-Encoding": enc})
+
+    monkeypatch.setattr(app, "render_scorecard", render)
+    app._scorecard_bytes.cache_clear()
+    try:
+        with ThreadPoolExecutor(3) as pool:
+            futures = [pool.submit(read, enc) for enc in ("gzip", "identity", "br, GZip; q=0.5")]
+            try:
+                assert ready.wait(timeout=15)
+                assert client.get("/healthz").json() == {"status": "ok"}
+            finally:
+                release.set()
+            pages = [f.result() for f in futures]
+        assert [p.headers.get("content-encoding") for p in pages] == ["gzip", None, "gzip"]
+        assert all(p.text == expected for p in pages)
+        assert len(calls) == 1
+    finally:
+        app._scorecard_bytes.cache_clear()
+
+
+def test_failed_public_scorecard_can_be_retried(client, monkeypatch):
+    calls = []
+
+    def render():
+        calls.append(1)
+        if len(calls) == 1:
+            raise ValueError("archive not ready")
+        return "restored"
+
+    monkeypatch.setattr(app, "render_scorecard", render)
+    app._scorecard_bytes.cache_clear()
+    try:
+        with pytest.raises(ValueError, match="archive not ready"):
+            client.get("/benchmarks")
+        assert client.get("/benchmarks").text == "restored"
+        assert len(calls) == 2
+    finally:
+        app._scorecard_bytes.cache_clear()
