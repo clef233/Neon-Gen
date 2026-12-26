@@ -69,19 +69,11 @@ def draw(train, method, seed, order_seed=None, *, categories=None):
     return sample.loc[:, train.columns]
 
 
-def brier(sample, held, outcome):
-    """Half squared probability error, including the mass of unseen true labels."""
-    fit = sample.dropna(subset=[outcome])
-    test = held.dropna(subset=[outcome])
-    if fit.empty or test.empty:
-        # Keep this target in the log. Never average only the easier remaining tasks.
-        return None
-    if fit[outcome].nunique() == 1:
-        return float(test[outcome].ne(fit[outcome].iloc[0]).mean())
-    x = fit.drop(columns=outcome)
+def predictors(x):
+    """Build an unfitted feature transform using only the candidate schema."""
     cats = categoricals(x)
     nums = [c for c in x if c not in cats]
-    transform = ColumnTransformer(
+    return ColumnTransformer(
         [
             ("category", OneHotEncoder(handle_unknown="ignore"), cats),
             (
@@ -94,6 +86,19 @@ def brier(sample, held, outcome):
             ),
         ]
     )
+
+
+def brier(sample, held, outcome):
+    """Half squared probability error, including the mass of unseen true labels."""
+    fit = sample.dropna(subset=[outcome])
+    test = held.dropna(subset=[outcome])
+    if fit.empty or test.empty:
+        # Keep this target in the log. Never average only the easier remaining tasks.
+        return None
+    if fit[outcome].nunique() == 1:
+        return float(test[outcome].ne(fit[outcome].iloc[0]).mean())
+    x = fit.drop(columns=outcome)
+    transform = predictors(x)
     model = make_pipeline(transform, LogisticRegression(C=1, max_iter=1000))
     # A survey may code discrete levels as fractions. Learn the label vocabulary
     # from the candidate alone so the held-out responses cannot introduce a class.

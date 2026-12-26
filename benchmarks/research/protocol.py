@@ -32,7 +32,11 @@ def load(directory, name):
         return load_data(
             "gss" if name == "GSS" else "bfi", directory / "bfi.csv" if name == "bfi" else None
         ), None
-    spec = SOURCES[name]
+    return checked_public(directory, name, SOURCES[name])
+
+
+def checked_public(directory, name, spec):
+    """Validate a fixed public input against its manifest before any split."""
     path = directory / (name + ".csv")
     if hashlib.sha256(path.read_bytes()).hexdigest() != spec["sha256"]:
         raise ValueError(f"Unexpected file version for {name}")
@@ -90,7 +94,7 @@ def _payload(train, seed, methods):
     return request.getvalue()
 
 
-def isolated(train, seed, shuffle=None, methods=METHODS, *, local_cache=None):
+def isolated(train, seed, shuffle=None, methods=METHODS, *, local_cache=None, extended=False):
     """One fresh interpreter per split and order. Public inputs and labels stay outside."""
     ordered = train
     if shuffle is not None:
@@ -108,6 +112,10 @@ def isolated(train, seed, shuffle=None, methods=METHODS, *, local_cache=None):
     ):
         env[key] = "1"
     entry = "benchmarks.research.worker"
+    if extended:
+        if local_cache is not None:
+            raise ValueError("The additional tree experiment does not use pretrained models")
+        entry = "benchmarks.research.transfer_models"
     if local_cache is not None:
         entry = "benchmarks.research.pfn_worker"
         env.update(
