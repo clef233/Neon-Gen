@@ -106,6 +106,26 @@ def limited_domain(directory=RECORDS):
     return len(runs), len(tasks)
 
 
+def national(directory=RECORDS):
+    """Check SDNist score precision and ranking via independent pair intersections."""
+    from . import acs_counts, history
+
+    raw = history.national_scores(directory)
+    cohort = pd.read_csv(directory / "history.csv")
+    counts = pd.read_csv(directory / "acs_counts.csv.gz")
+    actual = acs_counts.verify(counts, raw)
+    original = history.compare(cohort, raw)
+    compare_table(original, pd.read_csv(directory / "relative.csv"))
+    exact = raw.set_index(acs_counts.KEY)
+    exact["kmarginal"] = actual
+    result = history.compare(cohort, exact.reset_index())
+    compare_table(
+        result[["method", "rank_equal", "rank_full"]],
+        original[["method", "rank_equal", "rank_full"]],
+    )
+    return len(actual), len(acs_counts.PAIRS)
+
+
 def supplements(directory=RECORDS):
     """Require the entire published design, including unavailable measurements."""
     from . import (
@@ -127,6 +147,7 @@ def supplements(directory=RECORDS):
     selected = json.loads((directory / "selection.json").read_text())
     info, studies, passed = analysis.compare(scores, selected)
     return {
+        "national_candidates_and_pairs": national(directory),
         "training_import": {
             "validation": (len(scores), len(details)),
             "changed_splits": len(changed),

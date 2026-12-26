@@ -112,6 +112,19 @@ python -m benchmarks.research.history --archive "$WORK/crc_acs_data.zip" --outpu
 
 最后一步将日期补到[已复评的历史文件](../audit/crc.csv)上，计算每个未指定联动方法独立插入两个参照集合的位置。要重新打分历史文件，请另按复核说明运行 `benchmarks.crc_compare`。
 
+### 检查全国 ACS 的列对计数
+
+沿用上一步的独立 `NIST` 环境。准备[首轮](../REPRODUCE.md)、[过滤对照](../AUDIT_REPRODUCE.md)、[题对校准](../CALIBRATION_REPRODUCE.md)和本页的依赖树结果。可将不同轮保存到各自的工作目录，按实际路径调整下面的参数。各目录须包含各自的 `runs.csv` 和相对路径所指的候选文件。程序只计全国、无指定联动的配置。每个方法都需要三个种子。
+
+```bash
+"$NIST" benchmarks/research/acs_counts.py --source "$WORK/BenchmarkData" \
+  --candidates "$WORK/acs" "$WORK/acs-unlinked" "$WORK/national" "$WORK/acs-tree" \
+  --scores "$WORK/sdnist.csv" "$WORK/acs_filtered.csv" "$WORK/national.csv" "$WORK/tree-acs.csv" \
+  --output "$WORK/recount.csv.gz"
+```
+
+在常规环境用 `python -m benchmarks.research.verify` 核对[归档的列对交集](records/acs_counts.csv.gz)。它检查交集总数还原的逐次分数和历史位置。重新从原始记录计算交集、验证唯一记录匹配，须运行上面的独立计数命令。计算口径见[已知基准](EXTERNAL.md#按计数复核全国分数)。
+
 ## 检查 TabPFN 3.5 进度
 
 此节是启动后补充的工具说明。可在当前分支用 `python -m benchmarks.research.pfn_results --progress /path/to/output` 只读检查已经完成的分区。每版共 120 个分区。报告按模型分别计数，区分完整、已保存但缺题目损失、处理中、失败及尚无文件。正在运行时以重命名后的完整目录为准，不能仅凭临时目录断定任务仍存活。命令会比对冻结划分、目标清单、真实对照和两种列序，核查校准前后单例率及逐题均值。不打印阶段性排行，不重跑或覆盖、不改变正式合并要求。

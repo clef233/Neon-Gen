@@ -70,6 +70,7 @@ def test_archived_transfer_and_slope_panels_rebuild_the_predefined_comparisons()
     from benchmarks.research import coefficient_results, transfer_results
 
     counts = verify.supplements()
+    assert counts["national_candidates_and_pairs"] == (9 * 3, 253)
     transfer, tasks = transfer_results.archive()
     slopes, details = coefficient_results.archive()
     assert counts["transfer"] == (8 * 10 * 2 * 7, len(tasks))

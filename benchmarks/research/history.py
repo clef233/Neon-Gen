@@ -42,23 +42,28 @@ def cohorts(history):
     return equal, full
 
 
-def compare(history):
-    equal, full = cohorts(history)
+def national_scores(directory=ROOT / "research/records"):
+    from .acs_counts import eligible
+
     local = pd.concat(
-        pd.read_csv(ROOT / file)
+        pd.read_csv(file)
         for file in (
-            "scores/sdnist.csv",
-            "audit/acs_filtered.csv",
-            "calibrated/acs.csv",
-            "research/records/acs.csv",
+            ROOT / "scores/sdnist.csv",
+            ROOT / "audit/acs_filtered.csv",
+            ROOT / "calibrated/acs.csv",
+            directory / "acs.csv",
         )
     )
-    # Exclude all method variants with manually specified joint fields.
-    clean = local[local.dataset.eq("national") & ~local.method.str.contains("joint")]
+    return eligible(local)
+
+
+def compare(history, scores=None):
+    from .acs_counts import eligible
+
+    equal, full = cohorts(history)
+    clean = national_scores() if scores is None else eligible(scores)
     rows = []
     for method, runs in clean.groupby("method"):
-        if sorted(runs.seed) != [17, 29, 43] or not runs.rows.eq(27253).all():
-            raise ValueError("Unpaired national runs")
         score = runs.kmarginal.mean()
         rows.append(
             {

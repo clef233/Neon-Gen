@@ -1,16 +1,64 @@
-"""Verify the historical protocol on invented data, with no ACS or checkpoints in CI."""
+"""Verify historical generation with invented data in CI and an optional input audit."""
 
+import csv
+import hashlib
 import io
 import json
+import os
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from benchmarks.external import ACS_NUMERIC
 from benchmarks.research import pfn_acs as study
 from benchmarks.research import pfn_acs_worker as worker
 from neongen import sampling
+
+
+@pytest.mark.optional
+def test_public_context_rebuilt_from_raw_csv():
+    """Use a different parser, sampling interface and category coder. No model calls."""
+    if "NEONGEN_ACS_ROOT" not in os.environ:
+        pytest.skip("Provide a local SDNist BenchmarkData directory")
+    root = Path(os.environ["NEONGEN_ACS_ROOT"])
+    frame, labels = study.target(root)
+    with (root / "ACSDataExcerpts/national/national2019.csv").open(
+        encoding="utf-8-sig", newline=""
+    ) as stream:
+        reader = csv.reader(stream)
+        columns = next(reader)
+        rows = list(reader)
+    assert columns == list(frame)
+    assert rows == study.serialize(frame, labels).values.tolist()
+    for seed in study.SEEDS:
+        indices = np.random.RandomState(seed).choice(len(rows), 512, replace=False)
+        order = np.random.RandomState(seed).choice(len(indices), 512, replace=False)
+        expected = hashlib.sha256(indices[order].astype("<i8").tobytes()).hexdigest()
+        assert study.order_hash(seed) == expected
+        context, other = study.split(frame, seed)
+        assert indices.tolist() == list(context.index)
+        assert set(indices).isdisjoint(other.index)
+        values = np.empty(context.shape)
+        for j, name in enumerate(columns):
+            lookup = {}
+            for i, k in enumerate(indices):
+                x = rows[k][j]
+                if x == "N":
+                    values[i, j] = np.nan
+                elif name in ACS_NUMERIC:
+                    values[i, j] = float(x)
+                else:
+                    values[i, j] = lookup.setdefault(x, len(lookup))
+        for method in study.METHODS:
+            payload = io.BytesIO(study._payload(context, seed, [method]))
+            with np.load(payload, allow_pickle=False) as request:
+                assert set(request.files) == {"values", "categories", "methods", "seed"}
+                assert int(request["seed"]) == seed and request["methods"].tolist() == [method]
+                assert request["categories"].tolist() == [c not in ACS_NUMERIC for c in columns]
+                np.testing.assert_array_equal(request["values"], values)
 
 
 def table():
