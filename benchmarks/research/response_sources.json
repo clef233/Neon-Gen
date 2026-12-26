@@ -1,0 +1,57 @@
+{
+  "STAR": {
+    "package": "AER",
+    "rows": 11598,
+    "columns": 47,
+    "sha256": "0e8b179ea3d883730b25008ca1293c4c8f886aa8d5d299c03ab6ff05d0123ae6",
+    "group_keys": [
+      "schoolidk",
+      "schoolid1",
+      "schoolid2",
+      "schoolid3"
+    ],
+    "exclude": [
+      "systemk",
+      "system1",
+      "system2",
+      "system3"
+    ]
+  },
+  "fertil2": {
+    "package": "wooldridge",
+    "rows": 4361,
+    "columns": 27,
+    "sha256": "14e664a0805c643272e6eb3d8b37a27e74fb1a619059a2e8fd743f9346b99e3a",
+    "group_keys": [],
+    "exclude": [
+      "yearborn",
+      "yearfm",
+      "agesq",
+      "urb_educ",
+      "frsthalf",
+      "educ0"
+    ]
+  },
+  "reddit_finance": {
+    "package": "openintro",
+    "rows": 1998,
+    "columns": 65,
+    "sha256": "89d7b585b7cc744f7ef70d02ef6c2133de89da2c65ecd643ba3713bb97a43016",
+    "group_keys": [],
+    "exclude": []
+  },
+  "loans_full_schema": {
+    "package": "openintro",
+    "rows": 10000,
+    "columns": 55,
+    "sha256": "50561436dd63f94233e341a418f00326421b65363cb3eb527b11e2e623a5dd41",
+    "group_keys": [],
+    "exclude": [
+      "emp_title",
+      "grade",
+      "paid_total",
+      "paid_principal",
+      "installment"
+    ]
+  }
+}
