@@ -77,6 +77,24 @@ def aggregate_report(report):
                 "unmodeled_columns",
             ),
         )
+    if "response" in report:
+        result["response"] = _numbers(
+            report["response"],
+            (
+                "pairs",
+                "response_pairs",
+                "response_tv",
+                "answer_rate_mae",
+                "answered_tv",
+                "eligible_pairs",
+                "empty_generated_pairs",
+                "pattern_match",
+                "natural_pattern",
+                "singleton_patterns",
+                "singleton_reused",
+                "singleton_rate",
+            ),
+        )
     if "proximity" in report:
         p = report["proximity"]
         result["proximity"] = _numbers(p, ("reference_rows", "query_rows"))

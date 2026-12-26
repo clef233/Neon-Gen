@@ -153,3 +153,61 @@ def test_aggregate_and_full_report_are_separate(tmp_path):
     assert result == aggregate_report(report)
     assert "secret" not in json.dumps(result) and "natural_match" not in result
     assert "proximity" not in result and result["reference"] == "train"
+
+
+def test_answer_diagnostics_use_only_retained_fields_and_do_not_expose_names():
+    frame = pd.concat([sensitive_data()] * 5, ignore_index=True)
+    frame.loc[::3, "secret-question"] = None
+    frame.loc[::4, "secret-b"] = np.nan
+    settings = Options(n_samples=123, holdout=30, holdout_group="secret-编号")
+    sample, report = generate_report(frame, settings)
+    assert list(sample) == ["secret-question", "secret-a", "secret-b"]
+    response = report["response"]
+    assert response["pairs"] == response["eligible_pairs"] == 3
+    assert response["response_pairs"] == 1
+    assert response["singleton_patterns"] == 0 and response["singleton_rate"] is None
+    assert response["natural_pattern"] == 1
+    assert "by_pair" not in response
+    summary = aggregate_report(report)
+    assert summary["response"] == response
+    assert "secret" not in json.dumps(summary, allow_nan=False)
+    assert "secret" in json.dumps(report, allow_nan=False)
+    for pair in report["pairs"]:
+        fields = [pair["left"], pair["right"]]
+        assert (pair["response_tv"] is None) == ("secret-a" in fields)
+        assert pair["synthetic_answer_rate"] == pytest.approx(
+            sample[fields].notna().all(axis=1).mean()
+        )
+        assert pair["answer_rate_gap"] == pytest.approx(
+            abs(pair["synthetic_answer_rate"] - pair["reference_answer_rate"])
+        )
+    for aggregate, key in (
+        ("response_tv", "response_tv"),
+        ("answered_tv", "answered_tv"),
+        ("answer_rate_mae", "answer_rate_gap"),
+    ):
+        values = [pair[key] for pair in report["pairs"] if pair[key] is not None]
+        assert response[aggregate] == pytest.approx(np.mean(values))
+    response["more"] = "secret-raw"
+    assert "secret" not in json.dumps(aggregate_report(report), allow_nan=False)
+    for value in ("secret-raw", np.inf, np.nan):
+        response["response_tv"] = value
+        with pytest.raises(ValueError, match="有限数值"):
+            aggregate_report(report)
+
+
+def test_unavailable_answers_stay_missing_and_missingness_is_scored_after_generation():
+    settings = Options(holdout=20, n_samples=35, seed=9)
+    frame = pd.DataFrame({"one": [1, 2] * 30, "two": [2, 1] * 30})
+    first, full = generate_report(frame, settings)
+    assert "response" not in full and "response_tv" not in full["pairs"][0]
+    held = np.random.default_rng([9, 1]).permutation(60)[:12]
+    frame.loc[held, "one"] = np.nan
+    sample, report = generate_report(frame, settings)
+    np.testing.assert_array_equal(sample, first)
+    results = report["response"]
+    assert results["response_tv"] is results["answered_tv"] is None
+    assert results["answer_rate_mae"] == 1
+    assert results["pattern_match"] == 1 and results["natural_pattern"] == 0
+    assert "response" not in generate_report(frame, Options())[1]
+    assert "response" not in generate_report(frame[["one"]], settings)[1]

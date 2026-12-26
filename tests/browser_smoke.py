@@ -268,6 +268,40 @@ def check_app(browser, url, width, folder):
     saved = json.loads(event.value.path().read_text("utf-8"))
     assert saved["settings"]["as_text"] == ["标签"]
     assert saved["settings"]["categorical"] == ["标签"]
+    page.click("#back")
+    page.click("#upload")
+    incomplete = "题甲,题乙,题丙,题丁\n" + "\n".join(
+        f"{'' if i % 3 == 0 else i % 2},{'' if i % 4 == 0 else i % 5},{i % 3},{i % 7}"
+        for i in range(300)
+    )
+    page.set_input_files(
+        "#file", {"name": "test.csv", "mimeType": "text/csv", "buffer": incomplete.encode()}
+    )
+    expect(page.locator("#dimensions")).to_contain_text("300 行")
+    page.check("#holdout")
+    page.click("#run")
+    expect(page.locator("#metrics")).to_contain_text("共同作答")
+    page.click('[data-tab="relations"]')
+    expect(page.locator(".response-breakdown strong")).to_have_count(3)
+    expect(page.locator("#pair-order")).to_have_value("tv")
+    page.select_option("#pair-order", "response_tv")
+    expect(page.locator("#relations th").nth(3)).to_have_text("作答状态 TV")
+    expect(page.locator("#relations tbody tr").first).to_contain_text("题甲")
+    expect(page.locator("#relations tbody tr").first).to_contain_text("题乙")
+    expect(page.locator("#relations tbody tr td:nth-child(4)", has_text="—")).to_have_count(5)
+    check_layout(page, f"response-{width}", folder)
+    for metric in ("answered_tv", "answer_rate_gap"):
+        page.select_option("#pair-order", metric)
+        scores = page.locator("#relations tbody tr td:nth-child(4)").all_text_contents()
+        values = [float(s.split()[0]) for s in scores if s != "—"]
+        assert values == sorted(values, reverse=True) and len(values) > 1
+    page.click('[data-tab="overlap"]')
+    expect(page.locator("#overlap")).to_contain_text("作答模式重合率")
+    with page.expect_download() as event:
+        page.click("#summary-json")
+    payload = event.value.path().read_text("utf-8")
+    assert json.loads(payload)["response"]["response_pairs"] == 1
+    assert "题甲" not in payload and "题乙" not in payload and "by_pair" not in payload
     page.goto(url + "benchmarks")
     expect(page.locator("#metric-name")).to_contain_text("K-Marginal")
     expect(page.locator("#with-linked")).not_to_be_checked()

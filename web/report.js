@@ -43,6 +43,37 @@ function distribution(c, reference) {
     "TV 按训练集五分位点分箱，图表展示原值或等宽区间。"));
 }
 
+function points(value) {
+  return (value * 100).toFixed(2) + " pp";
+}
+
+function responseSummary(note, a, draw) {
+  note.append(el("h3", "共同作答与答案分布"));
+  const breakdown = el("div", null, "response-breakdown");
+  breakdown.append(
+    metric("共同作答率平均差", points(a.answer_rate_mae), "两题都非空，占比相差多少个百分点"),
+    metric("作答状态 TV", decimal(a.response_tv), "两题在训练中都有空值和非空值 · " + number(a.response_pairs) + " 对"),
+    metric("都作答时的答案 TV", decimal(a.answered_tv), "训练和留出中各至少 20 行都作答 · " + number(a.eligible_pairs) + " 对")
+  );
+  note.append(breakdown, el("p", "作答只看是否非空。状态分为两题都答、只答第一题、只答第二题、都未答。空值原因需查问卷。"));
+  if (!a.response_pairs || !a.eligible_pairs || a.response_pairs < a.pairs || a.eligible_pairs < a.pairs) {
+    note.append(el("p", "— 表示题对不满足该项条件，未计入对应均值。各项覆盖的题对可能不同。"));
+  }
+  if (a.empty_generated_pairs) {
+    note.append(el("p", "合成表有 " + number(a.empty_generated_pairs) + " 个合格题对无人同时作答，答案 TV 按 1 计。"));
+  }
+  const label = el("label", "按误差从大到小排列", "pair-sort");
+  const menu = el("select");
+  menu.id = "pair-order";
+  const entries = [["tv", "联合 TV（含空值）"], ["answer_rate_gap", "共同作答率差"]];
+  if (a.response_pairs) entries.push(["response_tv", "作答状态 TV"]);
+  if (a.eligible_pairs) entries.push(["answered_tv", "都作答时的答案 TV"]);
+  menu.append(...options(entries, "tv"));
+  menu.onchange = () => draw(menu.value);
+  label.append(menu);
+  note.append(label);
+}
+
 function relationships(r, reference) {
   const container = $("relations");
   const note = el("div", null, "hint");
@@ -51,7 +82,8 @@ function relationships(r, reference) {
     note.append("至少需要两个参与合成的字段才能比较题间关系。");
     return;
   }
-  note.append("按联合 TV 从大到小排列。数值题对显示 Spearman 秩相关，至少需要 3 个成对的有效回答。");
+  if (!r.response) note.append("按联合 TV 从大到小排列。");
+  note.append("数值题对显示 Spearman 秩相关，至少需要 3 个成对的有效回答。");
   const linked = new Set(r.settings.joint);
   if (linked.size) {
     note.append(el("p", "人工联动字段　" + r.settings.joint.join("、")));
@@ -76,13 +108,29 @@ function relationships(r, reference) {
   }
   const pairs = el("div");
   container.append(pairs);
-  const labels = ["字段一", "字段二", "联合 TV", reference + " ρ", "合成 ρ"];
-  if (linked.size) labels.push("人工约束");
-  table(pairs, labels, r.pairs.map(p => {
-    const values = [p.left, p.right, decimal(p.tv), decimal(p.real_rho), decimal(p.synthetic_rho)];
-    if (linked.size) values.push(linked.has(p.left) && linked.has(p.right) ? "同条抽取" : "—");
-    return values;
-  }), r.pairs.length, "题对评估");
+  function draw(order) {
+    const columns = {tv: ["联合 TV", decimal]};
+    if (r.response) {
+      columns.answer_rate_gap = ["共同作答率差", points];
+      columns.response_tv = ["作答状态 TV", decimal];
+      columns.answered_tv = ["答案 TV", decimal];
+      columns.reference_answer_rate = ["留出共同作答率", percent];
+      columns.synthetic_answer_rate = ["合成共同作答率", percent];
+    }
+    columns.real_rho = [reference + " ρ", decimal];
+    columns.synthetic_rho = ["合成 ρ", decimal];
+    const keys = [order, ...Object.keys(columns).filter(k => k !== order)];
+    const labels = ["字段一", "字段二", ...keys.map(k => columns[k][0])];
+    if (linked.size) labels.push("人工约束");
+    const sorted = r.pairs.slice().sort((a, b) => (b[order] ?? -1) - (a[order] ?? -1));
+    table(pairs, labels, sorted.map(p => {
+      const values = [p.left, p.right, ...keys.map(k => columns[k][1](p[k]))];
+      if (linked.size) values.push(linked.has(p.left) && linked.has(p.right) ? "同条抽取" : "—");
+      return values;
+    }), sorted.length, "题对评估");
+  }
+  if (r.response) responseSummary(note, r.response, draw);
+  draw("tv");
 }
 
 function compareHoldout(note, r) {
@@ -105,6 +153,7 @@ function compareHoldout(note, r) {
     body.insertRow().append(title, el("td", generated), el("td", real));
   }
   item("训练行重合率", percent(r.train_match), percent(r.natural_match));
+  if (r.response) item("作答模式重合率", percent(r.response.pattern_match), percent(r.response.natural_pattern));
   note.append(grid, el("p", "完整留出集中有 " + number(r.natural_matches) + " / " + number(r.reference_rows) +
     " 行能在训练集中找到。选项少、答案集中时，真实记录之间也可能自然重合。"));
   const p = r.proximity;
@@ -138,6 +187,15 @@ function exposure(r, summary) {
   box.append(button, el("span", "摘要省略题目、选项和原始提醒。汇总数值仍可能敏感，完整报告可含原始选项。"));
   note.append(box);
   compareHoldout(note, r);
+  if (r.response) {
+    const a = r.response;
+    note.append(el("h3", "作答模式"));
+    note.append("只比较整行哪些字段为空，不比较答案。上表分别统计合成行和真实留出行中有多少符合训练中见过的模式。");
+    note.append(el("p", a.singleton_patterns ?
+      "训练中只出现一次的 " + number(a.singleton_patterns) + " 种模式，有 " +
+      number(a.singleton_reused) + " 种在合成表重现（" + percent(a.singleton_rate) + "）。多次出现只计一次。模式相同不能判定是同一人。" :
+      "训练中没有只出现一次的模式，无法估计其复现率。"));
+  }
   note.append(el("h3", "单例记录与取值"));
   note.append("训练集有 " + number(r.unique_train_rows) + " 条只出现一次的记录，其中 " +
     number(r.unique_matched_rows) + " 条在合成表中再次出现。");
@@ -180,7 +238,7 @@ export function renderReport(data, methodLabel) {
   $("metrics").replaceChildren(
     metric("平均边际 TV", decimal(r.marginal_tv), r.columns.length + " 个字段的分布差异"),
     metric("平均联合 TV", decimal(r.pair_tv), r.pairs.length ? number(r.pairs.length) + " 个题对的分布差异" : "无可比较的题对"),
-    metric("缺失率平均差", (r.missing_gap * 100).toFixed(2) + " pp", "逐列绝对差，单位为百分点"),
+    metric("缺失率平均差", points(r.missing_gap), r.response ? "共同作答情况见「题间关系」" : "逐列绝对差，单位为百分点"),
     metric("训练行重合率", percent(r.train_match), number(r.matched_rows) + " 行与训练记录相同")
   );
   $("column").replaceChildren(...options(r.columns.map((c, i) => [String(i), c.name]), "0"));

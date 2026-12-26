@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import sampling
 from .evaluation import cronbach_alpha, evaluate, holdout_checks, row_matches
+from .response import compare_answers, pattern_overlap
 from .schema import categoricals, data_warnings, validate
 from .weights import MODELS as WEIGHTS
 
@@ -365,6 +366,18 @@ def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False)
                 report["warnings"].append("分组编号有缺失，所有缺失编号按同一组处理。")
         report["holdout_matches"] = int(row_matches(held, generated).sum())
         report.update(holdout_checks(train, held, generated, cats, options.seed))
+        if report["pairs"] and any(t.isna().to_numpy().any() for t in (train, held, generated)):
+            response = compare_answers(train, held, generated, cats, details=True)
+            details = response.pop("by_pair")
+            for pair in report["pairs"]:
+                pair.update(details[pair["left"], pair["right"]])
+            response["natural_pattern"] = pattern_overlap(train, held)["pattern_match"]
+            report["response"] = response
+            if response["singleton_reused"]:
+                report["warnings"].append(
+                    f"合成表重现了 {response['singleton_reused']:,} 种训练中只出现一次的作答模式。"
+                    "请在「重合检查」核对。"
+                )
         if len(held) < 30:
             report["warnings"].append("留出样本不足 30 行，分布和关系误差可能波动较大。")
         if report["holdout_matches"]:

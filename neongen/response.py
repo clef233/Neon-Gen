@@ -48,8 +48,8 @@ def _codes(train, held, sample, categories):
     return columns
 
 
-def compare_answers(train, held, sample, categories):
-    """Equal pair weights. Use only the training table for levels, bins and eligibility of masks."""
+def compare_answers(train, held, sample, categories, *, details=False):
+    """Equal pair weights. Optionally return per-pair values for the full local report."""
     if any(t.empty or not train.columns.equals(t.columns) for t in (train, held, sample)):
         raise ValueError("作答比较需要三个非空且列对齐的数据表")
     source, reference, candidate = map(_joint, (train, held, sample))
@@ -71,7 +71,16 @@ def compare_answers(train, held, sample, categories):
     codes = _codes(train, held, sample, categories)
     losses = []
     empty = 0
-    for i, j in combinations(range(width), 2):
+    by_pair = {}
+    for k, (i, j) in enumerate(combinations(range(width), 2)):
+        if details:
+            by_pair[train.columns[i], train.columns[j]] = item = {
+                "response_tv": float(tv[k]) if varying[k] else None,
+                "answer_rate_gap": float(abs(both[k])),
+                "reference_answer_rate": float(reference[i, j] / h),
+                "synthetic_answer_rate": float(candidate[i, j] / m),
+                "answered_tv": None,
+            }
         if source[i, j] < 20 or reference[i, j] < 20:
             continue
         if not candidate[i, j]:
@@ -81,7 +90,9 @@ def compare_answers(train, held, sample, categories):
             x, y = codes[i], codes[j]
             keep = (x > 0) & (y > 0)
             losses.append(_pair_tv(x[keep], y[keep], int(reference[i, j])))
-    return {
+        if details:
+            item["answered_tv"] = losses[-1]
+    result = {
         "pairs": len(left),
         "response_pairs": int(varying.sum()),
         "response_tv": float(tv[varying].mean()) if varying.any() else None,
@@ -91,3 +102,6 @@ def compare_answers(train, held, sample, categories):
         "empty_generated_pairs": empty,
         **pattern_overlap(train, sample),
     }
+    if details:
+        result["by_pair"] = by_pair
+    return result
