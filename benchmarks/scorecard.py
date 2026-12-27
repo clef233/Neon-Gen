@@ -159,7 +159,7 @@ def _calibration_runs(path, *, support=False):
 
 def render(*, offline=False, directory=SCORES, focus=None, include_pfn=False):
     # Read only explicitly named, schema-checked summaries. Never scan user input folders.
-    include_pfn = include_pfn or focus == "pfn"
+    include_pfn = include_pfn or focus in {"pfn", "pfn_acs"}
     if include_pfn and (not offline or directory != SCORES):
         raise ValueError("TabPFN 3.5 汇总仅供离线研究，请使用内置评测记录")
     results = {}
@@ -189,6 +189,7 @@ def render(*, offline=False, directory=SCORES, focus=None, include_pfn=False):
         results["wide"] = dashboard.wide()
         if include_pfn:
             results["pfn"] = dashboard.local_pfn()
+            results["pfn_acs"] = dashboard.local_pfn_acs()
         results["privacy"] = dashboard.private_counts()
         history = dashboard.historical()
     elif (directory / "runs.csv").is_file():

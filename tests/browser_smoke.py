@@ -334,6 +334,16 @@ def check_app(browser, url, width, folder):
     expect(page.locator("#history-summary")).to_contain_text("4 / 37")
     page.select_option("#history-method", "tree-adaptive")
     expect(page.locator("#history-summary")).to_contain_text("861.73 分 · 6 / 37")
+    page.click("#history-position")
+    history = page.locator("#history .scroll")
+    expect(history).to_be_focused()
+    assert history.evaluate("""region => {
+        const own = region.querySelector('tr.own').getBoundingClientRect();
+        const viewport = region.getBoundingClientRect();
+        return own.top >= viewport.top - 1 && own.bottom <= viewport.bottom + 1
+            && region.scrollWidth <= region.clientWidth + 1
+            && [...region.querySelectorAll('td')].every(c => c.scrollWidth <= c.clientWidth + 1);
+    }""")
     check_layout(page, f"history-{width}", folder)
     page.locator("#history summary").click()
     expect(page.locator("#difference")).to_have_text(paired_delta("kmarginal"))

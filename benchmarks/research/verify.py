@@ -126,6 +126,26 @@ def national(directory=RECORDS):
     return len(actual), len(acs_counts.PAIRS)
 
 
+def matched_national(directory=RECORDS):
+    """Compare the original SDNist precision with the exact overlap fractions."""
+    from . import acs_counts, pfn_acs_results
+
+    raw = pfn_acs_results.archive(directory)
+    counts = pd.read_csv(directory / "pfn_acs_counts.csv.gz")
+    exact = pfn_acs_results.recount(raw, counts)
+    cohort = pd.read_csv(directory / "history.csv")
+    baseline = pd.read_csv(pfn_acs_results.ROOT / "scores/sdnist.csv")
+    before, _ = pfn_acs_results.comparison(raw, cohort, baseline)
+    after, delta = pfn_acs_results.comparison(exact, cohort, baseline)
+    fields = ["rank_equal", "rank_full"]
+    pd.testing.assert_frame_equal(before[fields], after[fields])
+    return {
+        "candidates_and_pairs": (len(raw), len(acs_counts.PAIRS)),
+        "standard_minus_cart": float(delta.standard_minus_cart.mean()),
+        "standard_rank_equal": int(after.loc[pfn_acs_results.STANDARD, "rank_equal"]),
+    }
+
+
 def supplements(directory=RECORDS):
     """Require the entire published design, including unavailable measurements."""
     from . import (
@@ -153,6 +173,7 @@ def supplements(directory=RECORDS):
     info, studies, passed = analysis.compare(scores, selected)
     return {
         "national_candidates_and_pairs": national(directory),
+        "pfn_acs": matched_national(directory),
         "pfn": (len(models), len(outcomes)),
         "pfn_missing_tasks": int(outcomes.brier.isna().sum()),
         "pfn_standard_minus_tree": float(primary.difference),

@@ -129,6 +129,8 @@ NEONGEN_TEST_WEIGHTS="$TABPFN_MODEL_CACHE_DIR" python -m pytest -q \
 
 2026-12-27 UTC 完成三种设置的复测。替换留出行后，两个版本下的自然上下文匹配数均从 4 降至 0。匹配 24 行上下文和其余 36 行的合成行数均未变，生成 CSV 与替换前相同。
 
+在[美国 ACS 的 512 行训练实验](../benchmarks/research/PFN_ACS_RESULTS.md)中，标准版与 Fast 在 23 列上实际进行了预测。两个版本在原表上的分布保真度都超过同样训练量的普通 CART，但出现更多年龄冲突。Fast 平均每次约耗用 3,366 CPU 秒，标准版约 7,235 秒。运行 `python -m benchmarks.scorecard --focus pfn_acs --output local-acs.html` 可离线比较分布、逻辑冲突和上下文重合。
+
 ### 可选 TabPFN-4 托管接口
 
 [发布说明](https://docs.priorlabs.ai/changelog/tabpfn-4)列出的首发方式为托管 API。当前适配 `tabpfn-client==0.11.6`，显式请求 `v4_default`。工作台没有远程推理入口，命令行需要同时满足以下条件。

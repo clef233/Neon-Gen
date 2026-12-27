@@ -71,6 +71,7 @@ def test_archived_transfer_and_slope_panels_rebuild_the_predefined_comparisons()
 
     counts = verify.supplements()
     assert counts["national_candidates_and_pairs"] == (9 * 3, 253)
+    assert counts["pfn_acs"]["candidates_and_pairs"] == (4 * 3, 253)
     assert counts["pfn"] == (12 * 10 * 2 * 4, 7872)
     assert counts["pfn_missing_tasks"] == 0
     transfer, tasks = transfer_results.archive()

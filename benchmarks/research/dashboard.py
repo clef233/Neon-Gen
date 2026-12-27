@@ -155,6 +155,31 @@ def local_pfn():
     )
 
 
+def local_pfn_acs():
+    """Keep the historical comparison by training budget distinct from the survey tests."""
+    from . import pfn_acs_results
+
+    runs = pfn_acs_results.archive(RECORDS)
+    counts = pd.read_csv(RECORDS / "pfn_acs_counts.csv.gz")
+    exact = pfn_acs_results.recount(runs, counts)
+    cols = [
+        "dataset",
+        "method",
+        "seed",
+        "rows",
+        "context_rows",
+        "kmarginal",
+        "unique_matches",
+        *pfn_acs_results.MATCHES,
+        *pfn_acs_results.VIOLATIONS,
+        "cpu_seconds",
+        "seconds",
+    ]
+    output = exact[cols].rename(columns={"context_rows": "n"})
+    output["measured"] = "2026-12-27"
+    return output.to_dict("records")
+
+
 def wide():
     from . import wide_results
 

@@ -4,6 +4,8 @@
 
 **Built with PriorLabs-TabPFN**。仅用于[许可范围内的非商业研究](https://huggingface.co/Prior-Labs/tabpfn_3_5/blob/06bf2ba35c80a92a3b9abb436b99cf49e7a0365e/LICENSE)。[比较方案](https://github.com/clef233/Neon-Gen/blob/43b0aac2165704fb59c28ba7747c06fbadbcf719/benchmarks/research/PFN_PLAN.md) · [生成版本](https://github.com/clef233/Neon-Gen/tree/fc49cc86dfd8e6c1bfd7874ea54890a6836ebb28) · [输入更正](SCHEMA_RESULTS.md) · [重跑步骤](SUPPLEMENT.md#3-本地-tabpfn-35)
 
+另有[全国 ACS 的 512 行训练实验](PFN_ACS_RESULTS.md)。那次用包含训练行的完整真实表评估地区与两列取值的联合分布。本次主要检验合成表能否支持在真实留出行上逐题预测，两种结果应分别解读。
+
 ## 研究问题与条件
 
 2026-12-26 UTC 完成。原先的[十二份调查](PLAN.md)结果已知，3.5 是后加的比较。没有重开开发集选择。这项实验检验用表格分类器**逐列抽样**做出的模拟问卷，是否能支持在真实留出行上的预测。没有测直接用 TabPFN 预测真实目标的能力，也没有运行 TabPFN-4。

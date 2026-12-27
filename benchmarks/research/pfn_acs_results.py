@@ -1,6 +1,7 @@
 """Offline statistics for the fixed ACS comparisons. Built with PriorLabs-TabPFN."""
 
 import argparse
+import json
 from itertools import product
 from math import ceil
 from pathlib import Path
@@ -8,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 
 from .history import ROOT, cohorts
-from .pfn_acs import CONTEXT, METHODS, ROWS, SEEDS, validate_run
+from .pfn_acs import CONTEXT, METHODS, ROWS, SEEDS, WIDTH, validate_run
 
 RECORDS = ROOT / "research/records"
 STANDARD, FAST, CART, BALANCED = METHODS
@@ -117,11 +118,71 @@ def comparison(frame, history, controls):
     return summary, delta.loc[list(SEEDS)]
 
 
+def recount(frame, counts):
+    """Align by method and seed. Validate the scored candidates before replacing rounded K."""
+    from . import acs_counts
+
+    checked = validate(frame)
+    exact = acs_counts.verify(counts, checked)
+    updated = checked.set_index(acs_counts.KEY)
+    updated["kmarginal"] = exact
+    return validate(updated.reset_index())
+
+
+def check_reports(frame, root):
+    """Compare the six shared fields from full SDNist 2.5 reports, never export their rows."""
+    for row in validate(frame).itertuples():
+        path = root / row.method / str(row.seed) / "report.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        inputs = data["data_description"]
+        if inputs["target"]["filename"] != "national2019" or any(
+            inputs[side]["records"] != ROWS or inputs[side]["features"] != WIDTH
+            for side in ("target", "deid")
+        ):
+            raise ValueError(f"Unexpected national report inputs for {row.method} {row.seed}")
+        unique = data["unique_exact_matches"]
+        violations = data["inconsistencies"]["summary"]
+        # The upstream report casts K to int before rendering its synopsis.
+        scores = {
+            "kmarginal": data["k_marginal"]["k_marginal_synopsys"]["k_marginal_score"],
+            "unique_matches": unique["records matched in target data"],
+            "unique_target": unique["unique target records"],
+        }
+        scores.update(
+            (
+                item["Inconsistency Group"].lower() + "_violations",
+                item["Number of Records Inconsistent"],
+            )
+            for item in violations
+        )
+        if (
+            len(violations) != len(VIOLATIONS)
+            or set(scores) != {"kmarginal", "unique_matches", "unique_target", *VIOLATIONS}
+            or any(
+                type(n) is not int or n != int(getattr(row, field)) for field, n in scores.items()
+            )
+        ):
+            raise ValueError(f"Full report disagrees with the scores for {row.method} {row.seed}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, default=RECORDS / "pfn_acs.csv")
+    parser.add_argument("--input", type=Path, help="Fresh SDNist scores")
+    parser.add_argument("--counts", type=Path, help="Matching output from acs_counts.py")
+    parser.add_argument("--reports", type=Path, help="Full local reports below METHOD/SEED/")
     args = parser.parse_args()
-    frame = validate(pd.read_csv(args.input))
+    if args.counts and not args.input:
+        parser.error("--counts requires --input")
+    frame = validate(pd.read_csv(args.input)) if args.input else archive()
+    counts = args.counts if args.input else RECORDS / "pfn_acs_counts.csv.gz"
+    if counts:
+        frame = recount(frame, pd.read_csv(counts))
+        print("K-Marginal verified against 253 pair counts per candidate")
+    else:
+        print("SDNist scores only, no independent pair counts supplied")
+    if args.reports:
+        check_reports(frame, args.reports)
+        print(f"Checked six fields in each of {len(frame)} complete SDNist reports")
     summary, delta = comparison(
         frame, pd.read_csv(RECORDS / "history.csv"), pd.read_csv(ROOT / "scores/sdnist.csv")
     )

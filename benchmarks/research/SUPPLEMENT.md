@@ -105,6 +105,8 @@ done < "$WORK/remaining.tsv"
 
 ### 3.1 全国 ACS · 512 行上下文
 
+[分数、历史位置与冲突统计](PFN_ACS_RESULTS.md)可用 `python -m benchmarks.research.pfn_acs_results` 直接复核。加 `--input` 读取本机评分文件，另加 `--counts` 用本机计数文件核对并恢复分数的小数精度。只传 `--input` 时仅按评分文件的精度计算。
+
 另按[预先记录的比较方案](PFN_ACS_PLAN.md)复查历史位置。使用上面的 `PFN` 与 `CACHE`，及[全国 ACS 的准备步骤](../REPRODUCE.md#4-nist-sdnist-25)中的 `NIST` 和 `WORK/BenchmarkData`。`WORK`、`CACHE` 与两个解释器路径均使用绝对路径。以下以 Bash 为例。输出目录会包含真实来源的模拟记录，请保存在本地。
 
 ```bash
@@ -131,14 +133,54 @@ NEONGEN_ACS_ROOT="$data" python -m pytest -q tests/test_pfn_acs.py::test_public_
   generate_acs_candidates --method cart-balanced-512
   generate_acs_candidates --assemble
 )
-"$NIST" "$WORK/acs35/benchmarks/score_external.py" --source "$data" \
+PYTHONHASHSEED=1 "$NIST" "$WORK/acs35/benchmarks/score_external.py" --source "$data" \
   --candidates "$out" --output "$WORK/acs35-scores.csv"
-"$NIST" benchmarks/research/acs_counts.py --source "$data" --candidates "$out" \
+PYTHONHASHSEED=1 "$NIST" benchmarks/research/acs_counts.py --source "$data" --candidates "$out" \
   --scores "$WORK/acs35-scores.csv" --output "$WORK/acs35-recount.csv.gz"
-python -m benchmarks.research.pfn_acs_results --input "$WORK/acs35-scores.csv"
+python -m benchmarks.research.pfn_acs_results --input "$WORK/acs35-scores.csv" \
+  --counts "$WORK/acs35-recount.csv.gz"
 ```
 
 可加 `--seeds 17 29` 等参数分配互不相交的任务。若中断，请记录失败并将未完成的 `pending-种子` 目录移至输出目录外，保留日志再按原参数重跑。已完成目录不可覆盖。`--assemble` 核对所有 12 项的训练顺序摘要、模型活动、候选文件摘要、取值来源和整行匹配，检查通过才写评分清单。独立输入测试需安装开发依赖，它从原始 CSV 重做三次抽样与分类编码，核对实际发送格式及数值。
+
+### 3.2 可选的完整报告检查
+
+上一步直接调用 SDNist 指标。若另需检查官方报告中显示的值，可对同一批候选生成完整报告。此步骤不改变方法和种子。**报告会包含记录样例，请只保存在本地。** 计算上游全部诊断可能耗时数小时。以下逐个运行，每次使用新进程和新目录。先确认 `out` 与第 3.1 节相同。
+
+```bash
+reports="$WORK/acs35-reports"
+mkdir "$reports"
+for method in tabpfn-v3.5 tabpfn-v3.5-fast cart-512 cart-balanced-512; do
+  for seed in 17 29 43; do
+    MPLBACKEND=Agg PYTHONHASHSEED=1 "$NIST" - "$data" "$out" "$reports" "$method" "$seed" <<'PY'
+import csv, hashlib, random, sys
+from pathlib import Path
+import numpy as np
+from sdnist.report.__main__ import run
+from sdnist.load import TestDatasetName
+
+data, out, reports = [Path(d).resolve() for d in sys.argv[1:4]]
+method, seed = sys.argv[4:]
+with (out / "runs.csv").open() as f:
+    row, = [r for r in csv.DictReader(f) if (r["method"], r["seed"]) == (method, seed)]
+file = out / method / ("split-" + seed) / "sample.csv"
+assert file == out / row["file"]
+assert hashlib.sha256(file.read_bytes()).hexdigest() == row["sample_sha256"]
+folder = reports / method / seed
+folder.mkdir(parents=True)
+random.seed(int(seed))
+np.random.seed(int(seed))
+run(file, folder, TestDatasetName.national2019, data, download=False, show_report=False)
+assert (folder / "report.html").is_file() and (folder / "report.json").is_file()
+assert hashlib.sha256(file.read_bytes()).hexdigest() == row["sample_sha256"]
+PY
+  done
+done
+python -m benchmarks.research.pfn_acs_results --input "$WORK/acs35-scores.csv" \
+  --counts "$WORK/acs35-recount.csv.gz" --reports "$reports"
+```
+
+`--reports` 核对每个方法与种子目录中的 `report.json`。检查对象为截去小数后的 K-Marginal、唯一匹配数、原表唯一记录数和三组冲突数。分数相同不能证明文件来源，候选摘要需要在生成报告前后单独核对。完整报告中的其他探索性指标不参与本次比较。
 
 ## 4. 双父节点、低频处理和回归系数
 

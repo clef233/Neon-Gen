@@ -1,6 +1,7 @@
 """Use invented scores for negative tests, never as benchmark output."""
 
 import hashlib
+import json
 from itertools import product
 
 import pandas as pd
@@ -35,6 +36,76 @@ def dummy():
             }
         )
     return pd.DataFrame(rows)
+
+
+def test_archive_exposes_only_verified_offline_counts_and_preserves_the_grid():
+    from benchmarks.research import acs_counts, dashboard
+    from benchmarks.scorecard import render
+
+    rows = report.archive()
+    counts = pd.read_csv(report.RECORDS / "pfn_acs_counts.csv.gz")
+    expected = report.recount(rows, counts.iloc[::-1])
+    published = pd.DataFrame(dashboard.local_pfn_acs())
+    assert len(published) == len(expected) == 12
+    assert set(published.method) == set(report.METHODS)
+    assert not {"sample_sha256", "order_sha256"}.intersection(published)
+    assert published.n.eq(report.CONTEXT).all() and published.rows.eq(report.ROWS).all()
+    assert published.measured.str.fullmatch(r"\d{4}-\d{2}-\d{2}").all()
+    keys = acs_counts.KEY
+    pd.testing.assert_series_equal(
+        published.set_index(keys).kmarginal, expected.set_index(keys).kmarginal
+    )
+    with pytest.raises(ValueError, match="离线"):
+        render(focus="pfn_acs")
+    assert '"method":"cart-512"' in render(offline=True, focus="pfn_acs")
+    counts.loc[0, acs_counts.PAIRS[0]] += 1
+    with pytest.raises(ValueError, match="Recount|Invalid pair count"):
+        report.recount(rows, counts)
+
+
+def test_full_report_compares_truncated_k_and_all_source_counts(dummy, tmp_path):
+    dummy["kmarginal"] += 0.9
+    for row in dummy.itertuples():
+        folder = tmp_path / row.method / str(row.seed)
+        folder.mkdir(parents=True)
+        path = folder / "report.json"
+        report_data = {
+            "data_description": {
+                "target": {"filename": "national2019", "records": row.rows, "features": 24},
+                "deid": {"records": row.rows, "features": 24},
+            },
+            "unique_exact_matches": {
+                "records matched in target data": 0,
+                "unique target records": row.unique_target,
+            },
+            "inconsistencies": {
+                "summary": [
+                    {"Inconsistency Group": group, "Number of Records Inconsistent": 0}
+                    for group in ["Housing", "Age", "Work"]
+                ]
+            },
+            "k_marginal": {"k_marginal_synopsys": {"k_marginal_score": int(row.kmarginal)}},
+        }
+        path.write_text(json.dumps(report_data))
+    report.check_reports(dummy, tmp_path)
+    for metric in (
+        "kmarginal",
+        "unique_matches",
+        "age_violations",
+        "work_violations",
+        "housing_violations",
+    ):
+        changed = dummy.copy()
+        changed.loc[changed.index[-1], metric] += 1
+        with pytest.raises(ValueError, match="Full report"):
+            report.check_reports(changed, tmp_path)
+    report_data["data_description"]["target"]["filename"] = "other"
+    path.write_text(json.dumps(report_data))
+    with pytest.raises(ValueError, match="national report"):
+        report.check_reports(dummy, tmp_path)
+    path.unlink()
+    with pytest.raises(FileNotFoundError):
+        report.check_reports(dummy, tmp_path)
 
 
 def test_insert_one_mean_at_a_time_and_match_historical_budgets(dummy):

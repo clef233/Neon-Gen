@@ -111,6 +111,8 @@ print(report["pair_tv"], report["train_match"])
 
 [本地 TabPFN 3.5 对照](benchmarks/research/PFN_RESULTS.md)覆盖十二份公开调查。相同的 512 行训练数据下，原列序逐题预测 Brier 越低越好。自适应依赖树为 0.216670，标准版为 0.222757，Fast 为 0.222033。标准版在十二份调查上都比依赖树差。两种 3.5 经校准后均约为 0.21745。运行 `python -m benchmarks.scorecard --focus pfn --output pfn-local.html` 可离线查看逐表结果和重合风险。Built with PriorLabs-TabPFN，仅供符合许可的非商业研究。
 
+[全国 ACS 的同等训练量比较](benchmarks/research/PFN_ACS_RESULTS.md)中，四种方法各看同样的 512 行。K-Marginal 越高越好，普通 CART 得 746.90，3.5 标准版得 789.38，Fast 得 790.77。两个 3.5 版本按同规模非差分隐私历史文件比较均为 5/19。标准版比普通 CART 平均多约 223 行年龄冲突。此前 3/19 来自全量训练的均衡 CART 等配置。两者都是本地插入历史文件得到的位置，没有官方排名。
+
 ## 如何判断有用
 
 **不要只看分布总分。** 在 UCI Adult 上，逐列独立抽样的分布质量均分达到 96.05/100，收入预测 AUC 却只有 0.4839。均衡 CART 对应为 99.58/100 和 0.9096，真实训练集的 AUC 为 0.9272。

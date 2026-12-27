@@ -63,10 +63,38 @@
     #history .cohorts { display:flex; flex-wrap:wrap; gap:10px; margin:12px 0; }
     #history label { flex:1 1 260px; }
     #history select { margin-top:6px; height:40px; }
-    #history .scroll { margin:14px 0 2px; max-height:470px; }
+    #history-position { margin-top:8px; padding:7px 10px; color:var(--brand); background:var(--tint); border-radius:8px; font-size:13px; }
+    #history-position:hover { background:#e4e8ff; }
+    #history .scroll { margin:8px 0 2px; max-height:470px; }
     #history th, #history td { font-size:13px; text-align:left; padding:9px; max-width:350px; }
-    #history th:nth-child(3), #history td:nth-child(3) { white-space:normal; min-width:150px; }
+    #history th:nth-child(3), #history td:nth-child(3) { white-space:normal; overflow-wrap:anywhere; min-width:150px; }
     #history .own td { background:#e9edff; color:#363db7; font-weight:650; }
+    @media screen and (max-width: 920px) {
+      #history { padding:14px; }
+      #history table, #history tbody { display:block; }
+      #history thead { position:absolute; height:1px; width:1px; clip-path:inset(50%); overflow:hidden; }
+      #history tbody tr {
+        display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+        grid-template-areas:"rank score" "method method" "date privacy" "matches rows";
+        gap:3px 8px; padding:10px 9px; border-bottom:1px solid var(--line);
+      }
+      #history td { padding:0; border:0; max-width:none; height:auto; font-size:12px; color:var(--sub); white-space:normal; overflow-wrap:anywhere; }
+      #history td:nth-child(1), #history td:nth-child(4) { color:var(--ink); font-size:14px; font-weight:650; }
+      #history td:nth-child(1) { grid-area:rank; }
+      #history td:nth-child(1)::before { content:"第 "; }
+      #history td:nth-child(1)::after { content:" 位"; }
+      #history td:nth-child(2) { grid-area:date; }
+      #history td:nth-child(3) { grid-area:method; min-width:0; margin:1px 0 3px; font-size:13px; color:var(--ink); }
+      #history td:nth-child(4) { grid-area:score; text-align:right; }
+      #history td:nth-child(4)::after { content:" 分"; }
+      #history td:nth-child(5) { grid-area:matches; }
+      #history td:nth-child(5)::before { content:"唯一匹配 "; }
+      #history td:nth-child(6) { grid-area:rows; text-align:right; }
+      #history td:nth-child(6)::after { content:" 行"; }
+      #history td:nth-child(7) { grid-area:privacy; text-align:right; }
+      #history .own { background:#e9edff; }
+      #history .own td { color:#363db7; }
+    }
     .results { overflow: hidden; }
     .results h2 { padding: 20px 24px 7px; }
     .results p { padding: 0 24px 20px; }
@@ -154,12 +182,13 @@
     <div class="cohorts">
       <label>插入一个本地方法<select id="history-method"></select></label>
       <label>CRC 参照范围<select id="history-cohort">
-        <option value="equal">行列数相同，限非差分隐私 · 18 份</option>
-        <option value="full">保留 24 列，样本量与隐私类别不限 · 36 份</option>
+        <option value="equal">同规模非差分隐私 · 18 份</option>
+        <option value="full">保留 24 列 · 全部 36 份</option>
       </select></label>
     </div>
     <p class="context">2019 是调查年份。历史日期来自 CRC 归档的提交时间，本地日期为 UTC 测算日。一次只插入一个无人工联动方法的三个种子均分，按未取整的 K-Marginal 从高到低排序。历史每行是一份文件，同一团队可能多次出现。</p>
-    <p class="context">这是本地比较，不代表官方排名。唯一匹配数越多，复现稀有记录的风险越值得检查。不同隐私假设、样本量和单次结果不宜等同。</p>
+    <p class="context">同规模指输出 27,253 行、24 列。训练样本量和隐私条件可能不同。唯一匹配数越多，复现稀有记录的风险越值得检查。这是本地比较，不代表官方排名。</p>
+    <button id="history-position" type="button" aria-controls="history-table">定位本地结果 ↓</button>
     <div class="scroll" tabindex="0"><table id="history-table" aria-label="全国 ACS 历史输出和本地均分"></table></div>
   </details>
   <section class="overview">

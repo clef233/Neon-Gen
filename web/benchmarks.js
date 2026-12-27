@@ -30,6 +30,8 @@ const methods = {
   "response-cart": "两步均衡 CART",
   "response-guarded": "两步均衡 CART · 校准检查",
   "tabpfn-v3.5": "TabPFN 3.5",
+  "cart-512": "CART · 512 行",
+  "cart-balanced-512": "均衡 CART · 512 行",
   "tabpfn-v3.5-adaptive": "TabPFN 3.5 · 校准",
   "tabpfn-v3.5-fast": "3.5 Fast",
   "tabpfn-v3.5-fast-adaptive": "3.5 Fast · 校准",
@@ -46,7 +48,12 @@ for (const [id, name] of Object.entries(families)) {
 
 // Display label, desired direction, decimal places, unit and explanation.
 const metrics = {
-  kmarginal: ["K-Marginal", "↑", 1, "/1000", "按地区和两列特征比较分布。这里用 SDNist 返回的未取整分数。"],
+  cpu_seconds: ["CPU 时间", "↓", 2, "秒", "生成阶段实际消耗的处理器时间。TabPFN 包含权重校验和条件抽样。各方法均不计进程启动、结果写盘及评分。"],
+  context_matches: ["匹配上下文", "↓", 2, "行", "合成表中与 512 行训练上下文任一行完全相同的行数，合成重复行分别计数。"],
+  other_matches: ["匹配其余记录", "↓", 2, "行", "合成表中与其余 26,741 行的任一行完全相同的行数。记录池更大，匹配机会也不同。"],
+  both_matches: ["同时匹配两侧", "↓", 2, "行", "同时出现在两侧的合成行数，计算全表匹配数时只计一次。"],
+  full_matches: ["匹配全表", "↓", 2, "行", "对 24 列原值作整行比较。全表匹配数等于两侧匹配之和减去同时匹配的行数。"],
+  kmarginal: ["K-Marginal", "↑", 1, "/1000", "按地区和两列特征比较分布。分数越高，两张表的分布越接近。"],
   kmarginal_sector: ["行业 K-Marginal", "↑", 2, "/1000", "按预先固定的行业 SECTOR 分组，调用 SDNist 官方方法抽取 200 个列对。以训练表为参照。"],
   kmarginal_state: ["州 K-Marginal", "↑", 2, "/1000", "另按 FIPST 分州检查分组敏感性。该项预先约定单列，不用于替换按行业计算的结果。"],
   seconds: ["生成时间", "↓", 2, "秒", "实际经过时间。包括生成和相应的校准，不计评分。单线程 CPU，任务竞争和环境差异会影响耗时。"],
@@ -209,6 +216,17 @@ const scenarios = {
     limits: "无法独立核实预训练语料和开发过程。未运行 TabPFN-4 推理，不能由此推算其表现。成绩不含模型权重或逐行回答。",
     origin: research + "PFN_RESULTS.md"
   },
+  pfn_acs: {
+    primary: ["tabpfn-v3.5", "cart-512", "kmarginal"],
+    label: "TabPFN · ACS", title: "全国 ACS · 同样的 512 行", choices: {national: "全国摘录"},
+    metric: ["kmarginal", "unique_matches", "context_matches", "other_matches", "both_matches", "full_matches",
+      "age_violations", "work_violations", "housing_violations", "cpu_seconds", "seconds"],
+    design: "Built with PriorLabs-TabPFN · 仅供非商业研究。每个种子下四种方法共用 512 行，分别生成 27,253 行。以 SDNist 2.5 全国摘录的全部 24 列评分。",
+    reading: "主比较为标准版与普通 CART 的 K-Marginal 差值。计数复核按 PUMA 和 253 个字段对计算。切换到 NIST · ACS 可查看用全表拟合的对照。",
+    linked: "单线程 CPU。只输入编号训练列，不指定联动，不校准或过滤。模型按列顺序抽样，估计器数为一。",
+    limits: "历史文件的训练量、重复次数和隐私条件不一定相同。位置由本地插入均分得到，未向官方投稿。无法排除预训练影响。",
+    origin: research + "PFN_ACS_RESULTS.md"
+  },
   privacy: {
     label: "有限选项与隐私", title: "GSS 加噪计数实验",
     choices: {gss_abortion:"7 道二元态度题",gss_spending:"18 道支出态度题"},
@@ -349,18 +367,20 @@ $("primary-link").addEventListener("click", () => {
 
 function historicalComparison() {
   const panel = $("history");
-  panel.hidden = !crc.length || selected !== "sdnist" || $("scenario").value !== "national";
+  panel.hidden = !crc.length || !["sdnist", "pfn_acs"].includes(selected) || $("scenario").value !== "national";
   if (panel.hidden) return;
   const options = $("history-method");
-  if (!options.length) {
+  if (options.dataset.source !== selected) {
+    options.dataset.source = selected;
     const labels = new Set(subset.filter(r => !r.method.includes("joint")).map(r => r.method));
-    const preferred = "cart-balanced-calibrated-guarded";
+    const preferred = selected === "pfn_acs" ? "tabpfn-v3.5" : "cart-balanced-calibrated-guarded";
     options.replaceChildren(...[...labels].map(k => new Option(methods[k] || k, k, false, k === preferred)));
   }
   const runs = subset.filter(r => r.method === options.value);
   const local = {
-    own: true, team: "Neon-Gen", algorithm: methods[options.value], variant:"三个种子均值",
-    submitted: "2026-12-26", privacy:"non_dp", rows:runs[0].rows,
+    own: true, team: "Neon-Gen", algorithm: methods[options.value],
+    variant: selected === "pfn_acs" ? "训练 512 行 · 三个种子均值" : "三个种子均值",
+    submitted: runs[0].measured || "2026-12-26", privacy:"non_dp", rows:runs[0].rows,
     kmarginal:summarize(runs.map(r => r.kmarginal)).mean,
     unique_matches:summarize(runs.map(r => r.unique_matches)).mean
   };
@@ -546,6 +566,10 @@ function calibrationScope() {
   $("natural").hidden = !active && !scenarios[selected].primary && !["privacy","wide"].includes(selected);
   if (!filtered.length) toggle.checked = false;
   const percent = key => (100 * summarize(subset.map(r => r[key])).mean).toFixed(2) + "%";
+  if (selected === "pfn_acs") {
+    $("natural").textContent = "评分参照为完整的 27,253 行，包含模型见过的 512 行。精确匹配分别按这 512 行和其他 26,741 行核对。";
+    return;
+  }
   if (selected === "wide") {
     $("natural").textContent = "真实训练表与其他州留出表的题对 TV 为 " +
       subset[0].target_holdout_tv.toFixed(5) + "。地区不同，真实数据之间也会存在差异。";
@@ -699,6 +723,12 @@ for (const [name, plan] of Object.entries(scenarios)) {
 }
 $("metric").onchange = render;
 $("history-method").onchange = $("history-cohort").onchange = historicalComparison;
+$("history-position").onclick = () => {
+  const row = $("history-table").querySelector("tr.own");
+  if (!row) return;
+  $("history-table").parentElement.focus({preventScroll:true});
+  row.scrollIntoView({block:"center", inline:"nearest"});
+};
 $("with-linked").onchange = scope;
 $("whole-file").onchange = scope;
 $("filtered-only").onchange = scope;
