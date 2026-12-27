@@ -35,6 +35,8 @@ Fast 比标准版平均高 1.385 分，均衡 CART 比普通 CART 平均低 0.29
 
 上游的[完整报告接口](https://github.com/usnistgov/SDNist/blob/f048b1c2ca3815239982ac181ec8cd01840fc351/sdnist/report/score/utility/interfaces/kmarginal/__init__.py#L74)用 `int` 截去每次分数的小数部分。这里按比较方案使用未取整的分数。请勿从报告中三个显示整数的均值反推原始成绩。
 
+2026-12-27 UTC 初次评分后，对封存的 12 份候选逐一运行 SDNist 2.5 完整报告，未重新生成数据。分别读取网页和 JSON，核对截断后的 K-Marginal、唯一匹配数、原表唯一记录数，以及年龄、工作与收入、住房三类冲突数。12 份报告的 72 个值均与存档一致。完整报告含逐行样例，仅在本地保留。若已按 `方法/种子/report.json` 保存报告，可运行 `python -m benchmarks.research.pfn_acs_results --reports 报告根目录` 复核 JSON。
+
 ## 逻辑冲突、重合与耗时
 
 下表是 SDNist 的每次平均记录数。冲突按组计数，跨组可能重叠。唯一匹配指原表经上游转换后只出现一次、又在合成表出现的**不同原记录**，分母为 27,159。零次匹配不能保证匿名。
