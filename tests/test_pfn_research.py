@@ -115,8 +115,14 @@ def test_real_checkpoint_ignores_changed_holdout(model):
 
 @pytest.mark.optional
 @pytest.mark.parametrize("model", pfn_worker.MODELS)
-@pytest.mark.parametrize("generation_seed", [47, 29], ids=["coupled", "fixed-split"])
-def test_real_checkpoint_cli_export_ignores_holdout_fractions(model, generation_seed, tmp_path):
+@pytest.mark.parametrize(
+    "generation_seed,context_rows",
+    [(47, 512), (29, 512), (29, 24)],
+    ids=["coupled", "fixed-split", "subsampled"],
+)
+def test_real_checkpoint_cli_export_ignores_holdout_fractions(
+    model, generation_seed, context_rows, tmp_path
+):
     """Exercise file parsing and export as well as actual local model inference."""
     from neongen.engine import Options, _holdout_positions
 
@@ -126,7 +132,7 @@ def test_real_checkpoint_cli_export_ignores_holdout_fractions(model, generation_
     cache = Path(root).resolve()
     pfn_worker.verified(cache, model)
     data = pd.DataFrame(np.random.default_rng(117).integers(1, 5, (80, 3)), columns=list("abc"))
-    _, held, _ = _holdout_positions(data, Options(seed=47, holdout=25))
+    fitting, held, _ = _holdout_positions(data, Options(seed=47, holdout=25))
     changed = data.astype(object)
     changed.iloc[held] = 9.25
     inputs = [frame.to_csv(index=False).encode("utf-8") for frame in (data, changed)]
@@ -177,6 +183,8 @@ def test_real_checkpoint_cli_export_ignores_holdout_fractions(model, generation_
                 "25",
                 "--rows",
                 "32",
+                "--context-rows",
+                str(context_rows),
                 "--method",
                 model,
                 "--local-weights",
@@ -194,6 +202,26 @@ def test_real_checkpoint_cli_export_ignores_holdout_fractions(model, generation_
         assert report["train_rows"] == 60 and report["reference_rows"] == 20
         activity = report["tabpfn_activity"]
         assert activity["fit_calls"] == activity["prediction_batches"] == 2
+        if context_rows < len(fitting):
+            positions = np.random.RandomState(generation_seed).choice(
+                len(fitting), context_rows, replace=False
+            )
+            train = data.iloc[fitting].to_numpy()
+            selected = set(map(tuple, train[positions]))
+            other = set(map(tuple, np.delete(train, positions, axis=0)))
+            rows = list(map(tuple, pd.read_csv(output).to_numpy()))
+            real = list(map(tuple, pd.read_csv(source).iloc[held].to_numpy()))
+            assert report["tabpfn_overlap"] == {
+                "context_rows": context_rows,
+                "other_rows": len(train) - context_rows,
+                "context_matches": sum(row in selected for row in rows),
+                "other_matches": sum(row in other for row in rows),
+                "both_matches": sum(row in selected & other for row in rows),
+                "natural_context_matches": sum(row in selected for row in real),
+            }
+            assert report["matched_rows"] == sum(row in selected | other for row in rows)
+        else:
+            assert "tabpfn_overlap" not in report
         files.append(output.read_bytes())
         scores.append(report["pair_tv"])
     assert files[0] == files[1]

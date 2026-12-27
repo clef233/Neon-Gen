@@ -204,7 +204,9 @@ def _tabpfn(train, cats, options, allow_remote):
         local_weights=options.local_weights,
         allow_remote=allow_remote,
     )
-    model.train(model.prepare_data(train, cats))
+    # Make the sampled context index an unambiguous training position, even
+    # if callers have duplicate indices. No row labels enter the model.
+    model.train(model.prepare_data(train.reset_index(drop=True), cats))
     return model
 
 
@@ -213,7 +215,7 @@ def _generate(train, cats, options, allow_remote):
     if options.method.startswith("tabpfn-"):
         model = _tabpfn(train, cats, options, allow_remote)
         sample = model.generate(options.n_samples)
-        return sample, 0, model.last_activity
+        return sample, 0, (model.last_activity, model.context)
     if not options.avoid_matches:
         return _sample(train, cats, options), 0, None
     if len(train.columns) < 2 or train.nunique(dropna=False).gt(1).sum() < 2:
@@ -352,9 +354,27 @@ def synthesize(data: pd.DataFrame, options: Options, *, allow_remote=False) -> p
     return _generate(train, cats, options, allow_remote)[0]
 
 
+def _context_overlap(train, context, generated, held):
+    """Split train matches by the context actually sampled, never by unique values."""
+    selected = np.zeros(len(train), dtype=bool)
+    selected[context.index] = True
+    seen = row_matches(context, generated)
+    other = row_matches(train.iloc[~selected], generated)
+    counts = {
+        "context_rows": len(context),
+        "other_rows": len(train) - len(context),
+        "context_matches": int(seen.sum()),
+        "other_matches": int(other.sum()),
+        "both_matches": int((seen & other).sum()),
+    }
+    if held is not None:
+        counts["natural_context_matches"] = int(row_matches(context, held).sum())
+    return counts
+
+
 def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False):
     train, cats, held, split_info = _prepare(data, options)
-    generated, rejected, activity = _generate(train, cats, options, allow_remote)
+    generated, rejected, tabpfn = _generate(train, cats, options, allow_remote)
     report = evaluate(train, generated, cats, reference=held)
     if options.scale:
         report["scale"] = {
@@ -367,8 +387,11 @@ def generate_report(data: pd.DataFrame, options: Options, *, allow_remote=False)
         filename, digest = WEIGHTS[options.method]
         report["verified_weights"] = {"file": filename, "sha256": digest}
     report["warnings"] = data_warnings(train, cats)
-    if activity is not None:
+    if tabpfn is not None:
+        activity, context = tabpfn
         report["tabpfn_activity"] = activity
+        if len(context) < len(train):
+            report["tabpfn_overlap"] = _context_overlap(train, context, generated, held)
         if not activity["prediction_batches"]:
             report["warnings"].append(
                 "没有需要条件预测的列。本次未调用 TabPFN 预测，仅复制常量或按经验分布抽样。"

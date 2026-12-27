@@ -107,7 +107,7 @@ print(report["pair_tv"], report["train_match"])
 
 表格导入上限为 8 MiB、50,000 行、128 列、100 万个数据单元格。网页一次最多生成 10,000 行且不超过 25 万个单元格，命令行最多 100,000 行。网页限制同时生成一个任务。预览只显示前 50 行。CSV 对可能被当成公式的文本添加前导单引号，需保留原始文本和前导零时优先下载 XLSX。
 
-[TabPFN 3.5 标准与 Fast 的本地用法](docs/models.md)包括权重 SHA-256 校验、离线实测和模型许可。命令行报告的 `tabpfn_activity` 可区分经验抽样和模型实际参与预测的列数。另有显式授权的 TabPFN-4 托管查价入口。
+[TabPFN 3.5 标准与 Fast 的本地用法](docs/models.md)包括权重 SHA-256 校验、离线实测和模型许可。命令行报告的 `tabpfn_activity` 可区分经验抽样和模型实际参与预测的列数。仅抽取部分训练记录时，`tabpfn_overlap` 分开统计匹配实际上下文和匹配其余训练记录的合成行数。另有显式授权的 TabPFN-4 托管查价入口。
 
 [本地 TabPFN 3.5 对照](benchmarks/research/PFN_RESULTS.md)覆盖十二份公开调查。相同的 512 行训练数据下，原列序逐题预测 Brier 越低越好。自适应依赖树为 0.216670，标准版为 0.222757，Fast 为 0.222033。标准版在十二份调查上都比依赖树差。两种 3.5 经校准后均约为 0.21745。运行 `python -m benchmarks.scorecard --focus pfn --output pfn-local.html` 可离线查看逐表结果和重合风险。Built with PriorLabs-TabPFN，仅供符合许可的非商业研究。
 

@@ -78,6 +78,18 @@ def aggregate_report(report):
                 "unmodeled_columns",
             ),
         )
+    if "tabpfn_overlap" in report:
+        result["tabpfn_overlap"] = _numbers(
+            report["tabpfn_overlap"],
+            (
+                "context_rows",
+                "other_rows",
+                "context_matches",
+                "other_matches",
+                "both_matches",
+                "natural_context_matches",
+            ),
+        )
     if "response" in report:
         result["response"] = _numbers(
             report["response"],

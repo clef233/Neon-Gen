@@ -166,6 +166,14 @@ def main(argv=None):
             f"未用模型预测 {activity['unmodeled_columns']} 列 · "
             f"SDK 拟合 {activity['fit_calls']} 次 · 预测 {activity['prediction_batches']} 批"
         )
+    if "tabpfn_overlap" in report:
+        counts = report["tabpfn_overlap"]
+        outside = counts["other_matches"] - counts["both_matches"]
+        print(
+            f"实际上下文 {counts['context_rows']:,} 行 · "
+            f"匹配上下文的合成行 {counts['context_matches']:,} · "
+            f"仅匹配其余训练行 {outside:,}（不含留出）"
+        )
     if not args.output:
         print(
             f"{args.method} · 仅写出指标摘要 · 训练行重合率 {report['train_match']:.1%}"
